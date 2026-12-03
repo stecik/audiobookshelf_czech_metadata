@@ -26,6 +26,8 @@ FastAPI service that implements the Audiobookshelf custom metadata provider cont
 
 Audiobookshelf 2.8.0+ can call external metadata providers over HTTP. This service searches configured sources, ranks matches, normalizes the result into the ABS `{"matches": [...]}` shape, and returns it to Audiobookshelf.
 
+For Audiolibrix results, the provider includes a series and its sequence when they are explicitly shown on the book detail page (for example, `Šikmý kostel #1` becomes `"series": [{"series": "Šikmý kostel", "sequence": "1"}]`). A missing sequence is omitted; series are not inferred from titles or descriptions.
+
 For project structure, tests, and implementation notes, see [DEVELOPMENT.md](DEVELOPMENT.md).
 
 Run the API locally:

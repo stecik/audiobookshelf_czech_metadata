@@ -44,6 +44,7 @@ class AudiolibrixScraper(BaseMetadataScraper):
     STOREFRONT_URL = f"{BASE_URL}/cs"
     SEARCH_URL = f"{STOREFRONT_URL}/Search/Results"
     BOOK_ID_RE = re.compile(r"/Book/(?P<book_id>\d+)/", re.IGNORECASE)
+    SERIES_SEQUENCE_RE = re.compile(r"^(?P<name>.+?)\s*#\s*(?P<sequence>\d+(?:[.,]\d+)?)$")
 
     def __init__(self, *, http_client: HttpClient) -> None:
         self._http_client = http_client
@@ -128,6 +129,7 @@ class AudiolibrixScraper(BaseMetadataScraper):
         genres = metadata.get("Žánr") or metadata.get("Žánry") or []
         published_year = extract_year(self._first(metadata.get("_publisher_texts")))
         duration_minutes = parse_duration_to_minutes(self._first(metadata.get("_duration_values")))
+        series_name, series_sequence = self._parse_series(self._first(metadata.get("_series_values")))
 
         if partial is not None:
             return partial.model_copy(
@@ -142,6 +144,8 @@ class AudiolibrixScraper(BaseMetadataScraper):
                     "genres": genres,
                     "language": language or partial.language,
                     "duration_minutes": duration_minutes,
+                    "series_name": series_name,
+                    "series_sequence": series_sequence,
                     "detail_loaded": True,
                 }
             )
@@ -160,6 +164,8 @@ class AudiolibrixScraper(BaseMetadataScraper):
             genres=genres,
             language=language,
             duration_minutes=duration_minutes,
+            series_name=series_name,
+            series_sequence=series_sequence,
             detail_loaded=True,
         )
 
@@ -191,6 +197,8 @@ class AudiolibrixScraper(BaseMetadataScraper):
                     parsed["_publisher_texts"] = [text_value] if text_value else []
                 if current_label.lower().startswith("délka"):
                     parsed["_duration_values"] = [text_value] if text_value else []
+                if current_label.casefold() in {"série", "serie"}:
+                    parsed["_series_values"] = [text_value] if text_value else []
 
                 if values:
                     parsed[current_label] = values
@@ -200,6 +208,14 @@ class AudiolibrixScraper(BaseMetadataScraper):
             child = child.next
 
         return parsed
+
+    def _parse_series(self, value: str | None) -> tuple[str | None, str | None]:
+        if not value:
+            return None, None
+        match = self.SERIES_SEQUENCE_RE.fullmatch(value)
+        if match is None:
+            return value, None
+        return normalize_whitespace(match.group("name")), match.group("sequence")
 
     def _extract_annotation(self, tree: HTMLParser) -> str | None:
         for card in tree.css(self._selectors.detail_cards):

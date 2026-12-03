@@ -2,7 +2,10 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import pytest
+
 from app.models import SourceBook
+from app.services.normalizers.audiobookshelf import AudiobookshelfNormalizer
 from app.services.scrapers.audiolibrix import AudiolibrixScraper
 
 FIXTURES_DIR = Path(__file__).parent / "fixtures"
@@ -57,6 +60,42 @@ def test_parse_detail_page_fixture_extracts_enriched_metadata() -> None:
     assert enriched.genres == ["Klasika"]
     assert enriched.description is not None
     assert "Nové vydanie románu 1984" in enriched.description
+    assert enriched.series_name is None
+    assert enriched.series_sequence is None
+
+
+@pytest.mark.parametrize("with_partial", [False, True])
+def test_detail_series_reaches_abs_response_in_both_parsing_paths(with_partial: bool) -> None:
+    html = (FIXTURES_DIR / "audiolibrix_book_detail.html").read_text(encoding="utf-8")
+    partial = (
+        SourceBook(
+            source="audiolibrix",
+            source_id="fixture",
+            title="Šikmý kostel",
+            detail_url="https://www.audiolibrix.com/cs/Directory/Book/fixture",
+        )
+        if with_partial
+        else None
+    )
+
+    book = build_scraper().parse_detail_page(html, partial=partial)
+    match = AudiobookshelfNormalizer().normalize(book).model_dump(exclude_none=True)
+
+    assert book.series_name == "Šikmý kostel"
+    assert book.series_sequence == "1"
+    assert match["series"] == [{"series": "Šikmý kostel", "sequence": "1"}]
+    assert match["language"] == "cs"
+    assert "subtitle" not in match
+
+
+def test_explicit_series_without_number_omits_sequence() -> None:
+    html = (FIXTURES_DIR / "audiolibrix_book_detail.html").read_text(encoding="utf-8")
+    html = html.replace("Šikmý kostel #1", "Šikmý kostel")
+
+    book = build_scraper().parse_detail_page(html)
+    match = AudiobookshelfNormalizer().normalize(book).model_dump(exclude_none=True)
+
+    assert match["series"] == [{"series": "Šikmý kostel"}]
 
 
 def test_parse_detail_page_excludes_collapsed_narrator_toggle_label() -> None:

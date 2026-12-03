@@ -3,8 +3,9 @@ from __future__ import annotations
 from fastapi.testclient import TestClient
 
 from app.main import create_app
-from app.models import AudiobookshelfMatch, SearchResponse
+from app.models import AudiobookshelfMatch, SearchResponse, SourceBook
 from app.routers.search import get_provider_service, provider_service_dependencies
+from app.services.normalizers.audiobookshelf import AudiobookshelfNormalizer
 
 
 EXPECTED_MATCH = {
@@ -47,6 +48,30 @@ def test_search_endpoint_returns_matches_with_dependency_override() -> None:
 
     assert response.status_code == 200
     assert response.json() == {"matches": [EXPECTED_MATCH]}
+
+
+def test_search_endpoint_serializes_series_with_abs_field_names() -> None:
+    class SeriesProviderService:
+        async def search(self, *, query: str, author: str | None = None) -> SearchResponse:
+            book = SourceBook(
+                source="audiolibrix",
+                title="Šikmý kostel",
+                detail_url="https://www.audiolibrix.com/cs/Directory/Book/1/example",
+                series_name="Šikmý kostel",
+                series_sequence="1",
+            )
+            return SearchResponse(matches=[AudiobookshelfNormalizer().normalize(book)])
+
+    app = create_app()
+    app.dependency_overrides[provider_service_dependencies["audiolibrix"]] = lambda: SeriesProviderService()
+
+    with TestClient(app) as client:
+        response = client.get("/audiolibrix/search", params={"query": "Šikmý kostel"})
+
+    assert response.status_code == 200
+    assert response.json() == {
+        "matches": [{"title": "Šikmý kostel", "series": [{"series": "Šikmý kostel", "sequence": "1"}]}]
+    }
 
 
 def test_source_specific_search_endpoint_returns_matches_with_dependency_override() -> None:

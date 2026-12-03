@@ -21,6 +21,8 @@ class SourceBook(BaseModel):
     tags: list[str] = Field(default_factory=list)
     language: str | None = None
     duration_minutes: int | None = None
+    series_name: str | None = None
+    series_sequence: str | None = None
     match_confidence: float | None = None
     detail_loaded: bool = False
 
@@ -28,7 +30,7 @@ class SourceBook(BaseModel):
 class AudiobookshelfSeries(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    name: str = Field(description="Series name.")
+    series: str = Field(description="Series name.")
     sequence: str | None = Field(default=None, description="Series sequence or volume label.")
 
 
