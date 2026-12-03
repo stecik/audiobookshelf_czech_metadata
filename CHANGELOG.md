@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [v1.0.6] - 2026-12-03
+
 ### Added
 
 - Trivy scans of locked dependencies and the runtime image in CI, with a scan gate before publishing tagged images.
