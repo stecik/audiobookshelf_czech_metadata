@@ -51,8 +51,11 @@ cp .env.example .env
 Start the provider:
 
 ```bash
-docker compose up -d --build
+docker compose pull
+docker compose up -d
 ```
+
+To build the workspace code locally, use `docker compose -f docker-compose.dev.yml up --build`.
 
 The API will be available at:
 
@@ -65,6 +68,12 @@ Quick health check:
 ```bash
 curl http://localhost:8000/health
 ```
+
+## Security scans
+
+CI runs Trivy against `uv.lock` (including development dependencies) and a freshly built runtime image on pushes to `main` and `develop`, pull requests, every Monday, and manual dispatch. Each scan publishes a full JSON artifact and a summary. Any HIGH/CRITICAL finding fails CI, including findings without an available fix. Tagged image publishing also scans the image before pushing it to GHCR.
+
+For local checks, run `uv run pytest`, then build with `docker compose -f docker-compose.dev.yml build provider`. The production `docker-compose.yml` continues to pull the published image.
 
 ## Runtime Configuration
 

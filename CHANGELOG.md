@@ -5,6 +5,16 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- Trivy scans of locked dependencies and the runtime image in CI, with a scan gate before publishing tagged images.
+
+### Security
+
+- Updated FastAPI, Starlette, AnyIO, certifi, idna, pytest, and Pygments to patched versions; switched the runtime image to Alpine and removed build-only Python tooling from it.
+
 ## [v1.0.5] - 2026-09-24
 
 ### Fixed
