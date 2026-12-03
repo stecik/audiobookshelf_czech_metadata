@@ -23,6 +23,12 @@ Keep persistent working memory under `memory/`.
 - `docker-compose.dev.yml` is the local development/testing compose file and is the correct place to build the workspace code.
 - Do not switch `docker-compose.yml` to `build: .` just to test local changes. Use `docker-compose.dev.yml` or direct local `uv` commands for that verification.
 
+## Security CI
+
+- `.github/workflows/security.yml` scans `uv.lock` and a freshly built runtime image with Trivy on pushes, pull requests, a weekly schedule, and manual runs.
+- `.github/workflows/docker.yml` scans the built image before publishing it on a version tag. All security jobs fail on HIGH/CRITICAL findings, including findings without an available fix.
+- Keep `uv.lock` updated when changing dependencies, and verify both dependency and image scans after security updates.
+
 ## Product context
 
 Audiobookshelf supports **custom metadata providers** via an external HTTP API. The provider is added in Audiobookshelf under **Metadata Tools** and ABS calls the provider's `/search` endpoint. ABS documentation states that custom providers were added in **server version 2.8.0+** and points to an OpenAPI spec for the request/response contract.

@@ -24,6 +24,17 @@ jobs:
         run: |
           docker build -t ghcr.io/${{ github.repository }}:latest .
 
+      - name: Scan image before publishing
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          version: v0.77.0
+          scan-type: image
+          image-ref: ghcr.io/${{ github.repository }}:latest
+          scanners: vuln
+          severity: HIGH,CRITICAL
+          ignore-unfixed: false
+          exit-code: "1"
+
       - name: Push image
         run: |
           docker push ghcr.io/${{ github.repository }}:latest

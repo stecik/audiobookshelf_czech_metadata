@@ -1,0 +1,123 @@
+name: Security scan
+
+on:
+  push:
+    branches: [main, develop]
+  pull_request:
+  schedule:
+    - cron: "0 4 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: security-scan-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  dependencies:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@8e8c483db84b4bee98b60c0593521ed34d9990e8 # v6.0.1
+        with:
+          persist-credentials: false
+      - name: Install pinned Trivy
+        uses: aquasecurity/setup-trivy@81e514348e19b6112ce2a7e3ecbafe19c1e1f567 # v0.3.1
+        with:
+          version: v0.77.0
+          cache: false
+      - name: Scan locked dependencies
+        run: |
+          mkdir -p security-report
+          trivy --version > security-report/tool-version.txt
+          trivy fs --scanners vuln --include-dev-deps \
+            --severity UNKNOWN,LOW,MEDIUM,HIGH,CRITICAL --exit-code 0 \
+            --timeout 10m --cache-dir "$RUNNER_TEMP/trivy-cache" \
+            --skip-dirs .git,.venv,security-report \
+            --format json --output security-report/dependencies.json .
+      - name: Summarize dependency findings
+        id: dependency_report
+        run: |
+          jq -e '.Results | type == "array"' security-report/dependencies.json > /dev/null
+          jq -e 'any(.Results[]; .Target == "uv.lock")' security-report/dependencies.json > /dev/null
+          high_count=$(jq '[.Results[].Vulnerabilities[]? | select(.Severity == "HIGH" or .Severity == "CRITICAL")] | length' security-report/dependencies.json)
+          total_count=$(jq '[.Results[].Vulnerabilities[]?] | length' security-report/dependencies.json)
+          echo "high_count=$high_count" >> "$GITHUB_OUTPUT"
+          {
+            echo '## Locked dependencies'
+            echo "Total findings, including development dependencies: $total_count"
+            echo "HIGH/CRITICAL findings: $high_count"
+            echo 'The full JSON report is attached as an artifact.'
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Upload dependency report
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: dependency-security-${{ github.run_id }}-${{ github.run_attempt }}
+          path: security-report/
+          if-no-files-found: warn
+          retention-days: 14
+      - name: Fail for HIGH or CRITICAL dependency findings
+        if: steps.dependency_report.outcome == 'success'
+        env:
+          HIGH_COUNT: ${{ steps.dependency_report.outputs.high_count }}
+        run: |
+          if [ "$HIGH_COUNT" -gt 0 ]; then
+            echo "::error::Found $HIGH_COUNT HIGH/CRITICAL dependency vulnerabilities."
+            exit 1
+          fi
+
+  image:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@8e8c483db84b4bee98b60c0593521ed34d9990e8 # v6.0.1
+        with:
+          persist-credentials: false
+      - name: Build runtime image
+        run: docker build --pull -t abs-provider:ci .
+      - name: Install pinned Trivy
+        uses: aquasecurity/setup-trivy@81e514348e19b6112ce2a7e3ecbafe19c1e1f567 # v0.3.1
+        with:
+          version: v0.77.0
+          cache: false
+      - name: Scan runtime image
+        run: |
+          mkdir -p security-report
+          trivy --version > security-report/tool-version.txt
+          trivy image --scanners vuln \
+            --severity UNKNOWN,LOW,MEDIUM,HIGH,CRITICAL --exit-code 0 \
+            --timeout 10m --cache-dir "$RUNNER_TEMP/trivy-cache" \
+            --format json --output security-report/image.json abs-provider:ci
+      - name: Summarize image findings
+        id: image_report
+        run: |
+          jq -e '.Results | type == "array"' security-report/image.json > /dev/null
+          high_count=$(jq '[.Results[].Vulnerabilities[]? | select(.Severity == "HIGH" or .Severity == "CRITICAL")] | length' security-report/image.json)
+          total_count=$(jq '[.Results[].Vulnerabilities[]?] | length' security-report/image.json)
+          echo "high_count=$high_count" >> "$GITHUB_OUTPUT"
+          {
+            echo '## Runtime image'
+            echo "Total findings: $total_count"
+            echo "HIGH/CRITICAL findings: $high_count (including findings without an available fix)"
+            echo 'The full JSON report is attached as an artifact.'
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Upload image report
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: image-security-${{ github.run_id }}-${{ github.run_attempt }}
+          path: security-report/
+          if-no-files-found: warn
+          retention-days: 14
+      - name: Fail for HIGH or CRITICAL image findings
+        if: steps.image_report.outcome == 'success'
+        env:
+          HIGH_COUNT: ${{ steps.image_report.outputs.high_count }}
+        run: |
+          if [ "$HIGH_COUNT" -gt 0 ]; then
+            echo "::error::Found $HIGH_COUNT HIGH/CRITICAL image vulnerabilities."
+            exit 1
+          fi
