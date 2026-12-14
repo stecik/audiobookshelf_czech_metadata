@@ -21,6 +21,10 @@ SCRAPER_TIMEOUT_REASON = "scraper timed out"
 class UpstreamUnavailableError(Exception):
     """Raised when the upstream source cannot be reached."""
 
+    def __init__(self, message: str, *, status_code: int | None = None) -> None:
+        super().__init__(message)
+        self.status_code = status_code
+
 
 @dataclass(frozen=True)
 class BookMatchSignals:
@@ -301,7 +305,10 @@ class MetadataProviderService:
             and failures
             and not self._all_failures_are_scraper_timeouts(failures)
         ):
-            raise UpstreamUnavailableError("upstream source unavailable")
+            raise UpstreamUnavailableError(
+                "upstream source unavailable",
+                status_code=failures[0].status_code if len(self._scrapers) == 1 else None,
+            )
 
         ranked = sort_book_results(aggregated, query=query, author=author)
         filtered = filter_book_results(ranked, query=query, author=author)

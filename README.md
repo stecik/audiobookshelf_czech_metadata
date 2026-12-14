@@ -326,6 +326,19 @@ Example response:
 }
 ```
 
+## Live monitoring
+
+Run `uv run python scripts/smoke_live_checks.py` against a running provider to write
+`smoke-report.md`. A failing check gets up to three attempts with waits of 10 and
+20 seconds. Override these defaults with `SMOKE_RETRY_ATTEMPTS` and
+`SMOKE_RETRY_WAIT_SECONDS` (initial delay in seconds).
+
+On source-specific HTTP 502 responses, `X-Upstream-Status` carries the storefront's
+HTTP status when available. The GitHub workflow passes `--warn-on-runner-blocks`
+to report upstream 403 or 429 from Kanopa and OneHotBook as warnings without
+retrying. Empty or incorrect results still fail those checks. Audiolibrix and
+Megaknihy remain warning-only checks. Alza has no dedicated live check.
+
 ## References
 
 - [Custom Metadata Providers guide](https://www.audiobookshelf.org/guides/custom-metadata-providers/)

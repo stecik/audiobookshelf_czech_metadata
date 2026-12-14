@@ -6,6 +6,7 @@ import json
 import os
 import sys
 import unicodedata
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, replace
 from pathlib import Path
 from time import perf_counter
@@ -22,6 +23,7 @@ class SearchCheck:
     expected_title: str
     # Soft checks run once and are reported as WARN; they never fail the workflow.
     soft_fail: bool = False
+    warn_on_runner_block: bool = False
 
 
 @dataclass(frozen=True)
@@ -90,6 +92,7 @@ SEARCH_CHECKS: tuple[SearchCheck, ...] = (
         query="Hypotéza zla",
         author="Donato Carrisi",
         expected_title="Hypotéza zla",
+        warn_on_runner_block=True,
     ),
     SearchCheck(
         name="knihydobrovsky search",
@@ -133,6 +136,7 @@ SEARCH_CHECKS: tuple[SearchCheck, ...] = (
         query="1984",
         author="George Orwell",
         expected_title="1984",
+        warn_on_runner_block=True,
     ),
     SearchCheck(
         name="o2knihovna search",
@@ -201,14 +205,19 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--retry-attempts",
         type=int,
-        default=int(os.getenv("SMOKE_RETRY_ATTEMPTS", "5")),
+        default=int(os.getenv("SMOKE_RETRY_ATTEMPTS", "3")),
         help="Total attempts per endpoint check before failing.",
     )
     parser.add_argument(
         "--retry-wait-seconds",
         type=float,
-        default=float(os.getenv("SMOKE_RETRY_WAIT_SECONDS", "300")),
+        default=float(os.getenv("SMOKE_RETRY_WAIT_SECONDS", "10")),
         help="Initial delay between failed endpoint attempts; doubles after each failure.",
+    )
+    parser.add_argument(
+        "--warn-on-runner-blocks",
+        action="store_true",
+        help="Treat upstream HTTP 403/429 from Kanopa and OneHotBook as warnings on hosted runners.",
     )
     return parser.parse_args()
 
@@ -323,6 +332,8 @@ def extract_titles(payload: dict[str, object], *, limit: int | None = 3) -> tupl
 async def run_search_check(
     client: httpx.AsyncClient,
     check: SearchCheck,
+    *,
+    warn_on_runner_blocks: bool = False,
 ) -> CheckResult:
     started_at = perf_counter()
     params = {"query": check.query}
@@ -333,13 +344,19 @@ async def run_search_check(
         response = await client.get(check.path, params=params)
         duration = perf_counter() - started_at
         if response.status_code != 200:
+            upstream = response.headers.get("X-Upstream-Status") if response.status_code == 502 else None
+            blocked = warn_on_runner_blocks and check.warn_on_runner_block and upstream in {"403", "429"}
+            message = f"expected 200, got {response.status_code}: {response_snippet(response)}"
+            if upstream:
+                message += f" (upstream HTTP {upstream})"
             return CheckResult(
                 name=check.name,
                 path=check.path,
                 ok=False,
                 duration_seconds=duration,
                 status_code=response.status_code,
-                message=f"expected 200, got {response.status_code}: {response_snippet(response)}",
+                message=message,
+                soft_fail=blocked,
             )
 
         payload = response.json()
@@ -419,7 +436,7 @@ def build_headers() -> dict[str, str]:
 
 
 async def run_with_retries(
-    check_runner,
+    check_runner: Callable[[], Awaitable[CheckResult]],
     *,
     retry_attempts: int,
     retry_wait_seconds: float,
@@ -428,32 +445,16 @@ async def run_with_retries(
     last_result: CheckResult | None = None
 
     for attempt in range(1, total_attempts + 1):
-        result = await check_runner()
-        result = CheckResult(
-            name=result.name,
-            path=result.path,
-            ok=result.ok,
-            duration_seconds=result.duration_seconds,
-            message=result.message,
-            attempts=attempt,
-            status_code=result.status_code,
-            match_count=result.match_count,
-            sample_titles=result.sample_titles,
-        )
+        result = replace(await check_runner(), attempts=attempt)
+        if result.soft_fail:
+            # A later rate limit must not hide an earlier failed content check.
+            if last_result is not None:
+                return replace(last_result, attempts=attempt, message=f"{last_result.message}; {result.message}")
+            return result
         if result.ok:
             if attempt == 1:
                 return result
-            return CheckResult(
-                name=result.name,
-                path=result.path,
-                ok=True,
-                duration_seconds=result.duration_seconds,
-                message=f"{result.message} after retry {attempt}/{total_attempts}",
-                attempts=attempt,
-                status_code=result.status_code,
-                match_count=result.match_count,
-                sample_titles=result.sample_titles,
-            )
+            return replace(result, message=f"{result.message} after retry {attempt}/{total_attempts}")
         last_result = result
         if attempt < total_attempts:
             await asyncio.sleep(retry_wait_seconds * (2 ** (attempt - 1)))
@@ -461,16 +462,9 @@ async def run_with_retries(
     assert last_result is not None
     if total_attempts == 1:
         return last_result
-    return CheckResult(
-        name=last_result.name,
-        path=last_result.path,
-        ok=False,
-        duration_seconds=last_result.duration_seconds,
+    return replace(
+        last_result,
         message=f"{last_result.message} after {total_attempts} attempts",
-        attempts=total_attempts,
-        status_code=last_result.status_code,
-        match_count=last_result.match_count,
-        sample_titles=last_result.sample_titles,
     )
 
 
@@ -561,11 +555,13 @@ async def main_async(args: argparse.Namespace) -> int:
         )
         for check in SEARCH_CHECKS:
             result = await run_with_retries(
-                lambda current_check=check: run_search_check(client, current_check),
+                lambda current_check=check: run_search_check(
+                    client, current_check, warn_on_runner_blocks=args.warn_on_runner_blocks
+                ),
                 retry_attempts=1 if check.soft_fail else args.retry_attempts,
                 retry_wait_seconds=args.retry_wait_seconds,
             )
-            results.append(replace(result, soft_fail=check.soft_fail))
+            results.append(replace(result, soft_fail=True) if check.soft_fail else result)
 
     Path(args.report_file).write_text(
         render_report(base_url=args.base_url, results=results),

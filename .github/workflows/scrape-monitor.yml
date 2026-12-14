@@ -76,7 +76,7 @@ jobs:
 
       - name: Run live endpoint smoke checks
         id: smoke_checks
-        run: uv run python scripts/smoke_live_checks.py --base-url http://127.0.0.1:8000 --report-file smoke-report.md
+        run: uv run python scripts/smoke_live_checks.py --base-url http://127.0.0.1:8000 --report-file smoke-report.md --warn-on-runner-blocks
 
       - name: Collect docker logs
         id: collect_logs

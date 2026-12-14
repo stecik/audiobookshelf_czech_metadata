@@ -132,7 +132,10 @@ def create_provider_router(
         try:
             return await provider_service.search(query=cleaned_query, author=cleaned_author)
         except UpstreamUnavailableError as exc:
-            raise HTTPException(status_code=502, detail=str(exc)) from exc
+            headers = None
+            if provider_name != "global" and exc.status_code is not None:
+                headers = {"X-Upstream-Status": str(exc.status_code)}
+            raise HTTPException(status_code=502, detail=str(exc), headers=headers) from exc
 
     return router
 

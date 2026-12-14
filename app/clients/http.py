@@ -11,11 +11,14 @@ logger = logging.getLogger(__name__)
 
 
 class UpstreamFetchError(Exception):
-    def __init__(self, *, url: str, reason: str, timeout_seconds: float) -> None:
+    def __init__(
+        self, *, url: str, reason: str, timeout_seconds: float, status_code: int | None = None
+    ) -> None:
         super().__init__(reason)
         self.url = url
         self.reason = reason
         self.timeout_seconds = timeout_seconds
+        self.status_code = status_code
 
 
 class HttpClient:
@@ -95,6 +98,7 @@ class HttpClient:
             raise UpstreamFetchError(
                 url=url,
                 reason=f"upstream returned HTTP {exc.response.status_code}",
+                status_code=exc.response.status_code,
                 timeout_seconds=self._timeout_seconds,
             ) from exc
         except httpx.HTTPError as exc:
