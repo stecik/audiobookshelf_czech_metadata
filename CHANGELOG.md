@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [v1.1.1] - 2026-12-14
+
+### Fixed
+
+- Restored O2 Knihovna search for current audiobook URLs and removed duplicate narrator credits.
+- The scheduled monitor distinguishes Kanopa and OneHotBook HTTP 403/429 responses from missing or incorrect search results.
+
+### Changed
+
+- Reduced default retry waits per failing live check from 75 minutes to 30 seconds in total.
+
 ## [v1.1.0] - 2026-12-03
 
 ### Added
