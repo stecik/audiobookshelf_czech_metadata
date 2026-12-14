@@ -42,7 +42,10 @@ class O2KnihovnaScraper(BaseMetadataScraper):
 
     BASE_URL = "https://www.o2knihovna.cz"
     SEARCH_URL = f"{BASE_URL}/audioknihy/hledani"
-    DETAIL_URL_RE = re.compile(r"/audioknihy/(?P<source_id>ab\d-[^/?#]+)", re.IGNORECASE)
+    DETAIL_URL_RE = re.compile(
+        r"/audioknihy/(?:[^/?#]+-(?P<current>ab\d+)|(?P<legacy>ab\d-[^/?#]+))/?(?:[?#]|$)",
+        re.IGNORECASE,
+    )
     METADATA_FIELD_RE = re.compile(
         r"(?P<label>Délka|Interpret|Vydavatel|Vydáno|Jazyk|Typ souboru|Velikost):\s*"
         r"(?P<value>.*?)(?=(?:Délka|Interpret|Vydavatel|Vydáno|Jazyk|Typ souboru|Velikost):|$)",
@@ -106,8 +109,7 @@ class O2KnihovnaScraper(BaseMetadataScraper):
         visible_narrators = self._texts(tree.css(self._selectors.detail_visible_narrator_links))
         narrators = unique_preserving_order(
             [
-                *visible_narrators,
-                *self._split_people(metadata.get("Interpret")),
+                *(visible_narrators or self._split_people(metadata.get("Interpret"))),
                 *self._parse_narrators_from_paragraphs(description_paragraphs),
             ]
         )
@@ -175,7 +177,7 @@ class O2KnihovnaScraper(BaseMetadataScraper):
         match = self.DETAIL_URL_RE.search(normalized)
         if match is None:
             return None
-        return match.group("source_id")
+        return match.group("current") or match.group("legacy")
 
     def _parse_narrators_from_paragraphs(self, paragraphs: list[str]) -> list[str]:
         if not paragraphs:

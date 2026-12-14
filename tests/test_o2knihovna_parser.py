@@ -48,6 +48,29 @@ def test_parse_search_results_fixture_extracts_audiobook_cards() -> None:
     )
 
 
+def test_current_edition_links_keep_distinct_ids_and_skip_non_book_urls() -> None:
+    paths = ["1984-ab85795284", "1984-ab33620656?ref=search", "1984-ab85795284/koupit", "autor/123"]
+    cards = "".join(
+        f'<div class="list-item"><a href="/audioknihy/{path}">'
+        '<div class="list-item__title">1984</div></a></div>'
+        for path in paths
+    )
+    results = build_scraper().parse_search_results(f'<div id="snippet--itemsList">{cards}</div>')
+
+    assert [item.source_id for item in results] == ["ab85795284", "ab33620656"]
+    assert results[0].detail_url == "https://www.o2knihovna.cz/audioknihy/1984-ab85795284"
+
+
+def test_adjacent_narrator_links_are_not_repeated_as_one_name() -> None:
+    html = """
+        <div class="textPart"><p>Interpret:
+            <a href="/audioknihy/interpret/375">Jan Vondráček</a>
+            <a href="/audioknihy/interpret/540">Jaromír Meduna</a>
+            <br>Vydavatel: Audiostory</p></div>
+    """
+    assert build_scraper().parse_detail_page(html).narrators == ["Jan Vondráček", "Jaromír Meduna"]
+
+
 def test_parse_detail_page_fixture_extracts_enriched_metadata() -> None:
     search_html = (FIXTURES_DIR / "o2knihovna_search_1984.html").read_text(encoding="utf-8")
     detail_html = (FIXTURES_DIR / "o2knihovna_detail_1984.html").read_text(encoding="utf-8")

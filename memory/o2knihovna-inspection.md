@@ -1,5 +1,13 @@
 # O2 Knihovna inspection
 
+## 2026-12-14
+
+- Search still returned 19 cards for `1984`. The current path `/audioknihy/1984-ab85795284` uses the final `ab85795284` as the edition ID. Keep support for older `ab2-<uuid>` links.
+- Adjacent narrator links have no text separator. Prefer the individual links over the flattened metadata field and still supplement names from explicit narration credits.
+- Live verification returned four George Orwell editions with distinct narrators.
+
+## Original inspection
+
 Date: 2026-03-16
 
 ## Search
