@@ -1,5 +1,30 @@
 # AGENTS.md
 
+## Project workflow and skills
+
+Keep the only editable skill set in `.claude/skills/`. `.agents/skills` is a relative directory symlink to `../.claude/skills`. Read the selected `SKILL.md` files directly if automatic discovery is unavailable. Follow the user's requested scope.
+
+For changes, start with [workflow](.claude/skills/workflow/SKILL.md). Write the spec in `docs/specs/` and the implementation plan in `docs/plans/`, then study the code, write failing tests, implement and verify. Ask a fresh independent subagent to [review](.claude/skills/review/SKILL.md) the work. Fix confirmed issues, retest and repeat independent review until clean. Check Chrome or the integrated browser when appropriate. Report briefly in chat, then delete only this task's two working documents on completion. Keep unfinished plans. Read-only tasks and delegated checks do not restart this workflow.
+
+Load the skills relevant to the task from `.claude/skills/{name}/SKILL.md`.
+
+| Task | Skills |
+| --- | --- |
+| Create or change a skill, test with a fresh subagent after each revision | `write-skill` |
+| Regression or broken storefront | `fix-bug`, start with `fix-connector` for storefront incidents |
+| Register a new source | `add-scraper` |
+| Select and run offline tests | `run-tests` |
+| Write parser, provider or HTTP contract tests | `test-parser`, `test-provider`, `test-api` respectively |
+| Investigate the GitHub monitor or run live checks | `live-smoke` |
+| Change API docs, Swagger output or request examples | `update-openapi` |
+| Check dependency and runtime vulnerabilities | `security-scan` |
+| Review changes independently | `review` |
+| Design or change UI | `ui` with installed `modern-web-guidance` and `impeccable` |
+| Propose or make a commit | `commit-style` |
+| Prepare or publish a release | `release` |
+
+Do not treat a skill invocation as permission to publish, push, deploy or change external state.
+
 ## Goal
 
 Build a **Python + FastAPI custom metadata provider** for **Audiobookshelf** that scrapes Czech storefronts starting with:
@@ -286,7 +311,7 @@ Add env file support.
 Example developer UX:
 
 ```bash
-docker compose up --build
+docker compose -f docker-compose.dev.yml up --build
 ```
 
 ## Local developer UX
