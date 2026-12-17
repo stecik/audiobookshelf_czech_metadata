@@ -20,10 +20,12 @@ Load the skills relevant to the task from `.claude/skills/{name}/SKILL.md`.
 | Check dependency and runtime vulnerabilities | `security-scan` |
 | Review changes independently | `review` |
 | Design or change UI | `ui` with installed `modern-web-guidance` and `impeccable` |
-| Propose or make a commit | `commit-style` |
+| Propose or make commits, clean up history, rebase or push a branch | `commit-style` |
 | Prepare or publish a release | `release` |
 
 Do not treat a skill invocation as permission to publish, push, deploy or change external state.
+
+Prefer rebase when synchronizing branches. Fold follow-up fixes into your own unpublished commits with amend or fixup and autosquash. Unless instructed otherwise, send all intended commits for the branch in one authorized push to avoid redundant CI runs.
 
 ## Goal
 

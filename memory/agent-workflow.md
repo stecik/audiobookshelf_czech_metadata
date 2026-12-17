@@ -8,6 +8,7 @@
 ## Current repo-specific rules
 
 - Project skills live in `.claude/skills/`, shared via the relative `.agents/skills` symlink. Claude imports AGENTS.md. Keep routing and repository rules in AGENTS.md.
+- Follow `commit-style` for Git history and pushes. Prefer rebase, clean up unpublished work and batch branch pushes to conserve CI minutes.
 - Temporary specs and implementation plans belong to `docs/specs/` and `docs/plans/`. Remove only the task's own files after verification, independent review and a short report. Retain unresolved plans.
 - For broken connectors compare the GitHub smoke report with a local replay, then prove the regression offline before fixing. Keep live requests separate from pytest.
 
