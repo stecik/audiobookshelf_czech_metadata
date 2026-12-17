@@ -7,7 +7,7 @@ description: "Řídit projektovou změnu od specifikace a plánu přes testy a i
 
 Hlavní agent vede jeden cyklus pro celou změnu. Dílčí skilly a delegované úkoly vracejí výsledek do něj. Samostatná analýza, návrh nebo review bez změn zůstávají v zadaném rozsahu.
 
-1. Načti `AGENTS.md`, potřebné projektové skilly a relevantní poznámky z `memory/`. Zkontroluj výchozí stav souborů. Zvol jedinečný název úkolu a eviduj vlastní soubory.
+1. Načti `CLAUDE.md`, potřebné projektové skilly a relevantní poznámky z `memory/`. Zkontroluj výchozí stav souborů. Zvol jedinečný název úkolu a eviduj vlastní soubory.
 2. Vytvoř `docs/specs/nazev.md` s cílem, hranicemi, očekávaným chováním, chybovými stavy a ověřitelnými kritérii přijetí.
 3. Vytvoř `docs/plans/nazev.md` s pořadím kroků, předpokládanými místy změn, testy, ověřením a riziky. Nepřepisuj existující dokumenty.
 4. Projdi kód od vstupu po výstup včetně testů a souvisejících konfigurací. Oprav chybné předpoklady v obou dokumentech. Při opravě konektoru začni postupem `fix-connector`.

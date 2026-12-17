@@ -25,12 +25,23 @@ tests/
 memory/
 Dockerfile
 docker-compose.yml
-docker-compose.shared-network.yml
+docker-compose.dev.yml
 pyproject.toml
 .env.example
 README.md
 DEVELOPMENT.md
 ```
+
+## Implementation Rules
+
+- Use small, typed functions and focused classes. Name constants and keep side effects at the boundaries.
+- Keep HTTP validation, authentication and JSON errors in FastAPI routes. When `AUDIOBOOKSHELF_AUTH_TOKEN` is configured, check `AUTHORIZATION` for every search route. Keep health checks public.
+- Run registered scrapers concurrently in `MetadataProviderService`. Limit detail requests to top candidates and preserve results from healthy sources when another fails.
+- Keep source URLs and selectors together in each scraper. Inspect actual payloads before changing parsers. Prefer a stable API or server-rendered HTML via the shared httpx client and selectolax. Isolate and document any unavoidable browser fallback.
+- Preserve Czech diacritics and meaningful punctuation while normalizing whitespace and stripping badges. Return only verified metadata in `SourceBook`. Never guess identifiers, series or sequence.
+- Map results to Pydantic response models in `AudiobookshelfNormalizer`. Use absolute cover URLs, comma-separated credits, years as strings and duration in minutes. Omit unknown fields from JSON.
+- Configure timeouts and the user agent through settings. Log searches at info level and upstream failures with a sanitized URL and timeout context. Keep credentials out of responses and structured logs.
+- Keep the service stateless, with no database. Limit any cache to a small in-memory structure.
 
 ## Local Development With `uv`
 

@@ -3,12 +3,12 @@
 - Persistent notes live in `memory/`.
 - Keep note files in Markdown only.
 - Favor concise decision logs over raw dumps.
-- When a repo rule changes, update `AGENTS.md` and leave a short note here if it affects future work.
+- When a repo rule changes, update `CLAUDE.md` and leave a short note here if it affects future work.
 
 ## Current repo-specific rules
 
-- Project skills live in `.claude/skills/`, shared via the relative `.agents/skills` symlink. Claude imports AGENTS.md. Keep routing and repository rules in AGENTS.md.
-- Follow `commit-style` for Git history and pushes. Prefer rebase, clean up unpublished work and batch branch pushes to conserve CI minutes.
+- Project skills live in `.claude/skills/`, shared via the relative `.agents/skills` symlink. `AGENTS.md` points to `CLAUDE.md`, which owns repository rules and the skill table.
+- Follow `commit-style` for Git history and pushes. Work on `develop` and reserve `main` for stable releases.
 - Temporary specs and implementation plans belong to `docs/specs/` and `docs/plans/`. Remove only the task's own files after verification, independent review and a short report. Retain unresolved plans.
 - For broken connectors compare the GitHub smoke report with a local replay, then prove the regression offline before fixing. Keep live requests separate from pytest.
 
