@@ -85,10 +85,9 @@ def test_parse_detail_response_fixture_extracts_enriched_metadata() -> None:
     assert enriched.detail_loaded is True
 
 
-def test_search_falls_back_to_title_only_when_combined_query_returns_no_results() -> None:
+def test_search_sends_only_the_title_even_when_author_is_known() -> None:
     http_client = RecordingHttpClient(
         responses=[
-            {"audiobooks": [], "last_valid_page": 0, "total": 0},
             load_fixture("progresguru_api_search_okamzita.json"),
         ]
     )
@@ -98,10 +97,6 @@ def test_search_falls_back_to_title_only_when_combined_query_returns_no_results(
 
     assert len(results) == 1
     assert http_client.calls == [
-        {
-            "url": scraper.SEARCH_URL,
-            "params": {"search": "Okamžitá pomoc proti úzkosti Matthew McKay", "page": 1},
-        },
         {
             "url": scraper.SEARCH_URL,
             "params": {"search": "Okamžitá pomoc proti úzkosti", "page": 1},

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import re
 from datetime import datetime, UTC
 from typing import Any
@@ -43,19 +44,14 @@ class ProgresGuruScraper(BaseMetadataScraper):
         self._http_client = http_client
 
     async def search(self, query: str, author: str | None = None) -> list[SourceBook]:
-        search_term = self._compose_search_term(query=query, author=author)
-        fallback_query = normalize_whitespace(query) or ""
-        if author is None or search_term == fallback_query:
-            return await self._search_books(search_term)
-
-        return await self._prefer_primary_results(
-            primary=lambda: self._search_books(search_term),
-            fallback=lambda: self._search_books(fallback_query),
-        )
+        # The API searches the title. The provider uses the author for ranking.
+        del author
+        payload = await self._fetch_search_payload(normalize_whitespace(query) or "")
+        return await asyncio.to_thread(self.parse_search_response, payload)
 
     async def enrich(self, item: SourceBook) -> SourceBook:
         payload = await self._http_client.get_json(self.DETAIL_URL_TEMPLATE.format(slug=item.source_id))
-        return self.parse_detail_response(payload, partial=item)
+        return await asyncio.to_thread(self.parse_detail_response, payload, partial=item)
 
     def parse_search_response(self, payload: dict[str, Any]) -> list[SourceBook]:
         items = payload.get("audiobooks", [])
@@ -72,10 +68,6 @@ class ProgresGuruScraper(BaseMetadataScraper):
                 books.append(book)
 
         return books
-
-    async def _search_books(self, search_term: str) -> list[SourceBook]:
-        payload = await self._fetch_search_payload(search_term)
-        return self.parse_search_response(payload)
 
     def parse_detail_response(self, payload: dict[str, Any], *, partial: SourceBook | None = None) -> SourceBook:
         audiobook = payload.get("audiobook")
@@ -156,15 +148,6 @@ class ProgresGuruScraper(BaseMetadataScraper):
             params={"search": search_term, "page": 1},
         )
         return payload if isinstance(payload, dict) else {}
-
-    def _compose_search_term(self, *, query: str, author: str | None) -> str:
-        cleaned_query = normalize_whitespace(query) or ""
-        cleaned_author = normalize_whitespace(author)
-        if cleaned_author is None:
-            return cleaned_query
-        if normalize_match_text(cleaned_author) in normalize_match_text(cleaned_query):
-            return cleaned_query
-        return f"{cleaned_query} {cleaned_author}"
 
     def _book_from_search_item(self, item: dict[str, Any]) -> SourceBook | None:
         slug = self._string(item.get("slug"))
