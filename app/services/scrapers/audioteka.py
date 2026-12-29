@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import json
 import re
 from dataclasses import dataclass
@@ -37,10 +38,8 @@ class AudiotekaScraper(BaseMetadataScraper):
 
     SEARCH_PRODUCTS_RE = re.compile(r'\\"products\\":(?P<payload>\{.*?\})\s*,\\"phrase\\":', re.S)
     DETAIL_AUDIOBOOK_RE = re.compile(r'\\"audiobook\\":(?P<payload>\{\\"name\\":.*?\})\s*,\\"currency\\":', re.S)
-    DETAIL_REFERENCE_RE_TEMPLATE = (
-        r'{reference}:T[0-9a-z]+,\"]\)\s*</script>\s*<script>\s*'
-        r'self\.__next_f\.push\(\[1,"(?P<value>.*?)"\]\)\s*</script>'
-    )
+    DETAIL_CHUNK_RE = re.compile(r'self\.__next_f\.push\(\[1,(?=")')
+    TEXT_RECORD_RE = re.compile(rb"([0-9a-f]+):T([0-9a-f]+),")
 
     def __init__(self, *, http_client: HttpClient) -> None:
         self._http_client = http_client
@@ -49,7 +48,7 @@ class AudiotekaScraper(BaseMetadataScraper):
     async def search(self, query: str, author: str | None = None) -> list[SourceBook]:
         phrase = self._compose_search_phrase(query=query, author=author)
         html = await self._http_client.get_text(self.SEARCH_URL, params={"phrase": phrase})
-        search_results = self.parse_search_results(html)
+        search_results = await asyncio.to_thread(self.parse_search_results, html)
         if self._has_strong_query_match(search_results, query=query):
             return search_results
 
@@ -58,7 +57,7 @@ class AudiotekaScraper(BaseMetadataScraper):
 
     async def enrich(self, item: SourceBook) -> SourceBook:
         html = await self._http_client.get_text(item.detail_url)
-        return self.parse_detail_page(html, partial=item)
+        return await asyncio.to_thread(self.parse_detail_page, html, partial=item)
 
     def parse_search_results(self, html: str) -> list[SourceBook]:
         payload = self._extract_search_payload(html)
@@ -99,7 +98,6 @@ class AudiotekaScraper(BaseMetadataScraper):
         return books
 
     def parse_detail_page(self, html: str, *, partial: SourceBook | None = None) -> SourceBook:
-        tree = HTMLParser(html)
         audiobook = self._extract_detail_payload(html)
 
         title = partial.title if partial is not None else ""
@@ -111,7 +109,7 @@ class AudiotekaScraper(BaseMetadataScraper):
         published_year: str | None = None
         language: str | None = None
         duration_minutes: int | None = None
-        description = self._meta_content(tree, self._selectors.detail_meta_description)
+        description = None
 
         if audiobook is not None:
             title = normalize_title(self._string(audiobook.get("name"))) or title
@@ -133,8 +131,10 @@ class AudiotekaScraper(BaseMetadataScraper):
             description = (
                 self._resolve_reference(html, audiobook.get("description"))
                 or self._html_to_text(self._resolve_reference(html, audiobook.get("description_html")))
-                or description
             )
+
+        if not description:
+            description = self._meta_content(HTMLParser(html), self._selectors.detail_meta_description)
 
         if partial is not None:
             return partial.model_copy(
@@ -153,9 +153,10 @@ class AudiotekaScraper(BaseMetadataScraper):
                 }
             )
 
+        identifiers = audiobook or {}
         return SourceBook(
             source=self.source_name,
-            source_id=self._string(audiobook.get("id")) if audiobook is not None else "unknown",
+            source_id=self._string(identifiers.get("id")) or self._string(identifiers.get("reference_id")) or "unknown",
             title=title,
             detail_url="",
             authors=authors,
@@ -198,9 +199,10 @@ class AudiotekaScraper(BaseMetadataScraper):
         except UpstreamFetchError:
             return []
 
-        candidate = self.parse_detail_page(html).model_copy(
+        detail = await asyncio.to_thread(self.parse_detail_page, html)
+        candidate = detail.model_copy(
             update={
-                "source_id": self._extract_detail_source_id(html) or slug,
+                "source_id": detail.source_id if detail.source_id != "unknown" else slug,
                 "detail_url": detail_url,
             }
         )
@@ -250,12 +252,6 @@ class AudiotekaScraper(BaseMetadataScraper):
         }
         return list(deduplicated.values())
 
-    def _extract_detail_source_id(self, html: str) -> str | None:
-        audiobook = self._extract_detail_payload(html)
-        if audiobook is None:
-            return None
-        return self._string(audiobook.get("id")) or self._string(audiobook.get("reference_id"))
-
     def _extract_search_payload(self, html: str) -> dict[str, Any] | None:
         match = self.SEARCH_PRODUCTS_RE.search(html)
         if match is None:
@@ -289,20 +285,33 @@ class AudiotekaScraper(BaseMetadataScraper):
         if not reference.startswith("$"):
             return reference
 
-        pattern = re.compile(
-            self.DETAIL_REFERENCE_RE_TEMPLATE.format(reference=re.escape(reference[1:])),
-            re.S,
-        )
-        match = pattern.search(html)
-        if match is None:
-            return None
-        return self._decode_js_string(match.group("value"))
-
-    def _decode_js_string(self, value: str) -> str | None:
+        # Flight text records can share a script with other records or span
+        # several scripts. Their hexadecimal length counts UTF-8 bytes.
+        decoder = json.JSONDecoder()
+        chunks = []
         try:
-            return normalize_whitespace(json.loads(f'"{value}"'))
-        except json.JSONDecodeError:
-            return normalize_whitespace(value)
+            for match in self.DETAIL_CHUNK_RE.finditer(html):
+                chunk, _ = decoder.raw_decode(html, match.end())
+                chunks.append(chunk.encode("utf-8"))
+            stream = b"".join(chunks)
+            target = reference[1:].encode("utf-8")
+            offset = 0
+            while offset < len(stream):
+                header = self.TEXT_RECORD_RE.match(stream, offset)
+                if header is None:
+                    newline = stream.find(b"\n", offset)
+                    if newline < 0:
+                        break
+                    offset = newline + 1
+                    continue
+                offset = header.end() + int(header[2], 16)
+                if offset > len(stream):
+                    return None
+                if header[1] == target:
+                    return normalize_whitespace(stream[header.end():offset].decode("utf-8"))
+        except (json.JSONDecodeError, UnicodeError):
+            return None
+        return None
 
     def _embedded_names(self, audiobook: dict[str, Any], relation: str) -> list[str]:
         embedded = audiobook.get("_embedded", {})

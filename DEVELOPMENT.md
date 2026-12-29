@@ -203,7 +203,7 @@ Example response:
 
 - Audiolibrix reads server-rendered cards and detects explicit (EN) markers before removing punctuation.
 - Audioteka search uses the public `vyhledavani/?phrase=...` route and parses the embedded `products` payload from the server response.
-- Audioteka detail enrichment parses the embedded `audiobook` payload and referenced description strings from the detail page response.
+- Audioteka reads descriptions from the embedded audiobook or Flight text records. Record lengths are hexadecimal UTF-8 byte counts. Only build a full HTML tree for the meta description fallback.
 - Luxor search uses the first-party `api/luigis/search` endpoint and filters the payload down to audiobook product types (`017`, `022`) as a safeguard even though the request also sends audiobook assortment filters.
 - Luxor detail pages currently render as Angular shells, so the current Luxor implementation intentionally keeps enrichment as a no-op and relies on the search payload for title, author, publisher, description, cover, and genre data.
 - The provider enriches only the top-ranked candidates with detail-page requests to pull publisher, published year, description, genres, language, and duration.

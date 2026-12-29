@@ -51,6 +51,11 @@ def build_scraper() -> AudiotekaScraper:
     return AudiotekaScraper(http_client=DummyHttpClient())  # type: ignore[arg-type]
 
 
+def test_fallback_uses_reference_id_when_id_is_missing() -> None:
+    html = UNAVAILABLE_DETAIL_HTML.replace('id\\":', 'reference_id\\":')
+    assert build_scraper().parse_detail_page(html).source_id == "maigret-123"
+
+
 def test_parse_search_results_fixture_extracts_products() -> None:
     html = (FIXTURES_DIR / "audioteka_search_1984.html").read_text(encoding="utf-8")
 
@@ -82,6 +87,28 @@ def test_parse_detail_page_fixture_extracts_enriched_metadata() -> None:
     assert enriched.genres == ["Klasická díla", "Zahraniční literatura"]
     assert enriched.description is not None
     assert "literární klasiku George Orwella" in enriched.description
+
+
+def test_detail_reads_inline_text_by_utf8_length_without_next_record() -> None:
+    html = r'<script>self.__next_f.push([1,"ab:T3,bad\nb:T7,\u010cten\u00edc:T3,end"])</script>'
+    assert build_scraper()._resolve_reference(html, "$b") == "Čtení"
+
+
+def test_detail_does_not_consume_truncated_or_invalid_utf8_records() -> None:
+    html = r'<script>self.__next_f.push([1,"a:T1,Č\nb:T80,short"])</script>'
+    assert build_scraper()._resolve_reference(html, "$a") is None
+    assert build_scraper()._resolve_reference(html, "$b") is None
+
+
+def test_detail_reads_meta_description_only_if_missing_from_payload(monkeypatch) -> None:
+    scraper = build_scraper()
+    assert scraper.parse_detail_page('<meta name="description" content="Fallback">').description == "Fallback"
+
+    def unexpected_meta_lookup(*args):
+        raise AssertionError("The embedded description is sufficient")
+
+    monkeypatch.setattr(scraper, "_meta_content", unexpected_meta_lookup)
+    assert scraper.parse_detail_page(UNAVAILABLE_DETAIL_HTML).description
 
 
 def test_search_falls_back_to_guessed_unavailable_detail_page() -> None:
