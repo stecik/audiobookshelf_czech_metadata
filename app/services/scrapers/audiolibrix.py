@@ -1,9 +1,10 @@
 from __future__ import annotations
 
+import asyncio
 import re
 from dataclasses import dataclass
 
-from selectolax.parser import HTMLParser, Node
+from selectolax.lexbor import LexborHTMLParser as HTMLParser, LexborNode as Node
 
 from app.clients.http import HttpClient
 from app.models import SourceBook
@@ -57,11 +58,11 @@ class AudiolibrixScraper(BaseMetadataScraper):
 
         search_query = self._compose_search_query(query=query, author=author)
         html = await self._http_client.get_text(self.SEARCH_URL, params={"query": search_query})
-        return self.parse_search_results(html)
+        return await asyncio.to_thread(self.parse_search_results, html)
 
     async def enrich(self, item: SourceBook) -> SourceBook:
         html = await self._http_client.get_text(item.detail_url)
-        return self.parse_detail_page(html, partial=item)
+        return await asyncio.to_thread(self.parse_detail_page, html, partial=item)
 
     async def _search_via_internal_api(
         self,
@@ -227,9 +228,10 @@ class AudiolibrixScraper(BaseMetadataScraper):
         return None
 
     def _infer_language_hint(self, *, title: str, detail_url: str) -> str | None:
-        normalized_title = normalize_match_text(title)
-        normalized_url = normalize_match_text(detail_url)
-        if "( en )" in f" {normalized_title} " or " audiobook " in f" {normalized_url} ":
+        if re.search(r"\(\s*en\s*\)", title, re.IGNORECASE):
+            return "en"
+        url = detail_url.lower() if detail_url.isascii() else normalize_match_text(detail_url)
+        if re.search(r"(?<![a-z0-9])audiobook(?![a-z0-9])", url):
             return "en"
         return None
 

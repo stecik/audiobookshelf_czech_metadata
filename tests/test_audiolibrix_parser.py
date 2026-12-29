@@ -16,6 +16,13 @@ class DummyHttpClient:
         raise AssertionError("Network access is not expected in parser tests")
 
 
+def test_language_hints_recognize_english_markers_only() -> None:
+    infer = build_scraper()._infer_language_hint
+    assert infer(title="1984 (EN)", detail_url="/kniha/1984") == "en"
+    assert infer(title="1984", detail_url="/audiobook-1984") == "en"
+    assert infer(title="En route", detail_url="/audiobooks/en-route") is None
+
+
 def build_scraper() -> AudiolibrixScraper:
     return AudiolibrixScraper(http_client=DummyHttpClient())  # type: ignore[arg-type]
 

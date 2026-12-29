@@ -201,7 +201,7 @@ Example response:
 
 ## Implementation Notes
 
-- Audiolibrix search uses a plain GET request and server-rendered result cards.
+- Audiolibrix reads server-rendered cards and detects explicit (EN) markers before removing punctuation.
 - Audioteka search uses the public `vyhledavani/?phrase=...` route and parses the embedded `products` payload from the server response.
 - Audioteka detail enrichment parses the embedded `audiobook` payload and referenced description strings from the detail page response.
 - Luxor search uses the first-party `api/luigis/search` endpoint and filters the payload down to audiobook product types (`017`, `022`) as a safeguard even though the request also sends audiobook assortment filters.
