@@ -8,7 +8,7 @@ DEFAULT_USER_AGENT = (
     "audiolibrix-abs-provider/0.1.0 "
     "(+https://www.audiolibrix.com/cs; https://audioteka.com/cz/; https://www.kosmas.cz/audioknihy/; "
     "https://www.luxor.cz/c/10726/audioknihy; "
-    "https://www.kanopa.cz/; https://onehotbook.cz/; https://www.albatrosmedia.cz/; https://progresguru.cz/; "
+    "https://kanopa.cz/; https://onehotbook.cz/; https://www.albatrosmedia.cz/; https://progresguru.cz/; "
     "https://www.palmknihy.cz/; https://www.o2knihovna.cz/audioknihy/; https://naposlech.cz/; "
     "https://temata.rozhlas.cz/hry-a-cetba; https://www.knihydobrovsky.cz/audioknihy; "
     "https://www.megaknihy.cz/tema/1/32787-audioknihy; https://www.radioteka.cz/; "

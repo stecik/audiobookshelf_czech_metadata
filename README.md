@@ -7,7 +7,7 @@ FastAPI service that implements the Audiobookshelf custom metadata provider cont
 - [Audiolibrix Czech](https://www.audiolibrix.com/cs)
 - [Audioteka Czech](https://audioteka.com/cz/)
 - [Databaze knih](https://www.databazeknih.cz/) for book metadata fallback on custom audiobooks without official audiobook metadata
-- [Kanopa](https://www.kanopa.cz/)
+- [Kanopa](https://kanopa.cz/)
 - [Knihy Dobrovský Audioknihy](https://www.knihydobrovsky.cz/audioknihy)
 - [Kosmas Audioknihy](https://www.kosmas.cz/audioknihy/)
 - [Luxor Audioknihy](https://www.luxor.cz/c/10726/audioknihy)

@@ -126,8 +126,8 @@ Audiobookshelf sends a search request to the provider with a required `query` an
 - Audiolibrix uses `https://www.audiolibrix.com/cs/Search/Results?query=...` and returns server-rendered result cards.
 - Audioteka uses `https://audioteka.com/cz/vyhledavani/?phrase=...` and returns server-rendered HTML with embedded search payloads.
 - Audioteka detail pages embed structured audiobook payloads plus referenced long descriptions, so no browser automation is required.
-- Kanopa uses `https://www.kanopa.cz/vyhledavani/?string=...` and returns server-rendered Shoptet product cards.
-- Kanopa detail pages expose author, narrator, publisher, genres, duration, and long description in static HTML.
+- Kanopa uses `https://kanopa.cz/?s=...` with the title alone. The provider ranks authors from the search cards.
+- Kanopa cards use the `/titul/<slug>/` path for identity. The detail page provides the full cover, description, credits, genres, tags, duration and explicit series information.
 - Knihy Dobrovsky uses `https://www.knihydobrovsky.cz/vyhledavani?search=...` and returns server-rendered storefront search results.
 - Knihy Dobrovsky search is global storefront search, so the scraper keeps only audiobook detail URLs under `/audiokniha...`.
 - Knihy Dobrovsky detail pages expose author, interprets, publisher, publish date, language, duration, categories, and tags in static HTML, with cover and long description available in JSON-LD.
