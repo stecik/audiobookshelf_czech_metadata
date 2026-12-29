@@ -205,7 +205,7 @@ Example response:
 - Audioteka search uses the public `vyhledavani/?phrase=...` route and parses the embedded `products` payload from the server response.
 - Audioteka reads descriptions from the embedded audiobook or Flight text records. Record lengths are hexadecimal UTF-8 byte counts. Only build a full HTML tree for the meta description fallback.
 - Luxor search uses the first-party `api/luigis/search` endpoint and filters the payload down to audiobook product types (`017`, `022`) as a safeguard even though the request also sends audiobook assortment filters.
-- Luxor detail pages currently render as Angular shells, so the current Luxor implementation intentionally keeps enrichment as a no-op and relies on the search payload for title, author, publisher, description, cover, and genre data.
+- Luxor retries without the author only after an empty author search. Detail pages render as Angular shells, so enrichment relies on the search payload.
 - The provider enriches only the top-ranked candidates with detail-page requests to pull publisher, published year, description, genres, language, and duration.
 - Ranking prefers exact title matches, then substring/token overlap, then author matches, and finally Czech-language entries when language is distinguishable.
 - The implementation intentionally does not fabricate `isbn`, `asin`, or `series` fields.

@@ -64,6 +64,18 @@ def test_parse_search_response_fixture_filters_to_audiobooks() -> None:
     assert radioservis.publishers == ["Radioservis a.s."]
 
 
+def test_search_does_not_send_a_second_query_when_author_search_succeeds() -> None:
+    payload = json.loads((FIXTURES_DIR / "luxor_search_1984.json").read_text(encoding="utf-8"))
+    http_client = RecordingHttpClient(payloads=[payload])
+    scraper = LuxorScraper(http_client=http_client)  # type: ignore[arg-type]
+
+    results = asyncio.run(scraper.search(query="1984", author="George Orwell"))
+
+    assert len(results) == 6
+    assert len(http_client.calls) == 1
+    assert decode_request_param(http_client.calls[0][1]["params"])["authorPhrase"] == "George Orwell"
+
+
 def test_search_retries_with_title_only_when_author_phrase_returns_no_results() -> None:
     http_client = RecordingHttpClient(payloads=[{}, {}])
     scraper = LuxorScraper(http_client=http_client)  # type: ignore[arg-type]

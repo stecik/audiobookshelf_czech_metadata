@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import base64
 import json
 from typing import Any
@@ -42,13 +43,11 @@ class LuxorScraper(BaseMetadataScraper):
 
     async def search(self, query: str, author: str | None = None) -> list[SourceBook]:
         cleaned_query = normalize_whitespace(query) or ""
-        if author is None:
-            return await self._search_books(query=cleaned_query, author=None)
-
-        return await self._prefer_primary_results(
-            primary=lambda: self._search_books(query=cleaned_query, author=author),
-            fallback=lambda: self._search_books(query=cleaned_query, author=None),
-        )
+        cleaned_author = normalize_whitespace(author)
+        books = await self._search_books(query=cleaned_query, author=cleaned_author)
+        if books or not cleaned_author:
+            return books
+        return await self._search_books(query=cleaned_query, author=None)
 
     async def enrich(self, item: SourceBook) -> SourceBook:
         # Luxor detail pages are client-rendered shells, so the search payload is the reliable source for now.
@@ -75,7 +74,7 @@ class LuxorScraper(BaseMetadataScraper):
 
     async def _search_books(self, *, query: str, author: str | None) -> list[SourceBook]:
         payload = await self._fetch_search_payload(query=query, author=author)
-        return self.parse_search_response(payload)
+        return await asyncio.to_thread(self.parse_search_response, payload)
 
     async def _fetch_search_payload(self, *, query: str, author: str | None) -> dict[str, Any]:
         payload = await self._http_client.get_json(
