@@ -30,21 +30,9 @@ class BaseMetadataScraper(ABC):
         fallback_task = asyncio.create_task(fallback())
         try:
             primary_results = await primary_task
-        except Exception:
-            await self._cancel_task(fallback_task)
-            raise
-
-        if primary_results:
-            await self._cancel_task(fallback_task)
-            return primary_results
-
-        return await fallback_task
-
-    async def _cancel_task(self, task: asyncio.Task[list[SourceBook]]) -> None:
-        if task.done():
-            return
-        task.cancel()
-        try:
-            await task
-        except asyncio.CancelledError:
-            pass
+            return primary_results or await fallback_task
+        finally:
+            # A timeout cancels the caller even while the primary is still pending.
+            # Also retrieve any error from a fallback that finished first.
+            fallback_task.cancel()
+            await asyncio.gather(fallback_task, return_exceptions=True)
