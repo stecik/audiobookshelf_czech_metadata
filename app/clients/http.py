@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import logging
 from collections.abc import Mapping
 from typing import Any
@@ -8,6 +9,9 @@ import httpx
 
 
 logger = logging.getLogger(__name__)
+
+# Avoid an extra thread handoff for small payloads.
+DECODE_IN_THREAD_BYTES = 64 * 1024
 
 
 class UpstreamFetchError(Exception):
@@ -45,6 +49,8 @@ class HttpClient:
         extra_headers: Mapping[str, str] | None = None,
     ) -> str:
         response = await self._request(url, params=params, extra_headers=extra_headers)
+        if len(response.content) >= DECODE_IN_THREAD_BYTES:
+            return await asyncio.to_thread(lambda: response.text)
         return response.text
 
     async def get_json(
@@ -62,7 +68,14 @@ class HttpClient:
                 **(dict(extra_headers) if extra_headers is not None else {}),
             },
         )
-        return response.json()
+        try:
+            if len(response.content) >= DECODE_IN_THREAD_BYTES:
+                return await asyncio.to_thread(response.json)
+            return response.json()
+        except ValueError as exc:
+            raise UpstreamFetchError(
+                url=url, reason="invalid JSON response", timeout_seconds=self._timeout_seconds
+            ) from exc
 
     async def _request(
         self,
