@@ -1,8 +1,9 @@
 from __future__ import annotations
 
+import asyncio
 from dataclasses import dataclass
 
-from selectolax.parser import HTMLParser, Node
+from selectolax.lexbor import LexborHTMLParser as HTMLParser, LexborNode as Node
 
 from app.clients.http import HttpClient
 from app.models import SourceBook
@@ -66,31 +67,27 @@ class RadiotekaScraper(BaseMetadataScraper):
             self.SEARCH_URL,
             params={"q": normalize_whitespace(query) or ""},
         )
-        return self.parse_search_results(html)
+        return await asyncio.to_thread(self.parse_search_results, html)
 
     async def enrich(self, item: SourceBook) -> SourceBook:
         html = await self._http_client.get_text(item.detail_url)
-        return self.parse_detail_page(html, partial=item)
+        return await asyncio.to_thread(self.parse_detail_page, html, partial=item)
 
     def parse_search_results(self, html: str) -> list[SourceBook]:
         tree = HTMLParser(html)
         books: list[SourceBook] = []
 
         for item in tree.css(self._selectors.search_items):
-            metadata = self._attributes(item.css_first(self._selectors.search_add_to_cart))
-            if metadata.get("data-provider") != "croslovo":
+            metadata = item.css_first(self._selectors.search_add_to_cart)
+            if self._attr(metadata, "data-provider") != "croslovo":
                 continue
 
-            source_id = metadata.get("data-ident")
-            title = normalize_title(
-                self._text(item.css_first(self._selectors.search_title_link))
-                or metadata.get("data-title")
-            )
+            source_id = self._attr(metadata, "data-ident")
             title_link = item.css_first(self._selectors.search_title_link)
-            image_link = item.css_first(self._selectors.search_image_link)
+            title = normalize_title(self._text(title_link) or self._attr(metadata, "data-title"))
             detail_url = to_absolute_url(
                 self.BASE_URL,
-                self._attr(title_link, "href") or self._attr(image_link, "href"),
+                self._attr(title_link, "href") or self._attr(item.css_first(self._selectors.search_image_link), "href"),
             )
             if source_id is None or title is None or detail_url is None:
                 continue
@@ -100,9 +97,9 @@ class RadiotekaScraper(BaseMetadataScraper):
                 self.BASE_URL,
                 self._attr(cover_node, "data-src") or self._attr(cover_node, "src"),
             )
-            publisher = normalize_whitespace(metadata.get("data-brand"))
+            publisher = self._attr(metadata, "data-brand")
             genres = self._filter_genres(
-                self._split_categories(metadata.get("data-categories")),
+                self._split_categories(self._attr(metadata, "data-categories")),
                 publisher=publisher,
             )
 
@@ -221,15 +218,6 @@ class RadiotekaScraper(BaseMetadataScraper):
                 return values
         return []
 
-    def _attributes(self, node: Node | None) -> dict[str, str]:
-        if node is None:
-            return {}
-        return {
-            key: value
-            for key, raw_value in node.attributes.items()
-            if (value := normalize_whitespace(raw_value)) is not None
-        }
-
     def _text(self, node: Node | None) -> str | None:
         if node is None:
             return None
@@ -242,7 +230,7 @@ class RadiotekaScraper(BaseMetadataScraper):
     def _attr(self, node: Node | None, name: str) -> str | None:
         if node is None:
             return None
-        return normalize_whitespace(node.attributes.get(name))
+        return normalize_whitespace(node.attrs.get(name))
 
     def _meta_content(self, tree: HTMLParser, selector: str) -> str | None:
         node = tree.css_first(selector)
