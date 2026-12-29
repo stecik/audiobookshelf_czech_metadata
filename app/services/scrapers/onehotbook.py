@@ -1,11 +1,12 @@
 from __future__ import annotations
 
+import asyncio
 import json
 import re
 from dataclasses import dataclass
 from typing import Any
 
-from selectolax.parser import HTMLParser, Node
+from selectolax.lexbor import LexborHTMLParser as HTMLParser, LexborNode as Node
 
 from app.clients.http import HttpClient
 from app.models import SourceBook
@@ -57,11 +58,11 @@ class OneHotBookScraper(BaseMetadataScraper):
             self.SEARCH_URL,
             params={"q": search_query, "type": "product"},
         )
-        return self.parse_search_results(html)
+        return await asyncio.to_thread(self.parse_search_results, html)
 
     async def enrich(self, item: SourceBook) -> SourceBook:
         html = await self._http_client.get_text(item.detail_url)
-        return self.parse_detail_page(html, partial=item)
+        return await asyncio.to_thread(self.parse_detail_page, html, partial=item)
 
     def parse_search_results(self, html: str) -> list[SourceBook]:
         tree = HTMLParser(html)
@@ -69,7 +70,7 @@ class OneHotBookScraper(BaseMetadataScraper):
 
         for item in tree.css(self._selectors.search_result_items):
             payload_node = item.css_first(self._selectors.search_card_json)
-            product_payload = self._decode_product_payload(self._text(payload_node))
+            product_payload = self._decode_product_payload(payload_node.text() if payload_node is not None else None)
             if product_payload is None:
                 continue
 
@@ -192,11 +193,10 @@ class OneHotBookScraper(BaseMetadataScraper):
         )
 
     def _decode_product_payload(self, raw_payload: str | None) -> dict[str, Any] | None:
-        normalized = normalize_whitespace(raw_payload)
-        if normalized is None:
+        if not raw_payload:
             return None
         try:
-            value = json.loads(normalized)
+            value = json.loads(raw_payload, strict=False)
         except json.JSONDecodeError:
             return None
         if not isinstance(value, dict):

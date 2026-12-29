@@ -35,6 +35,16 @@ def test_parse_search_results_fixture_extracts_products() -> None:
     assert results[0].detail_url == "https://onehotbook.cz/products/1984"
 
 
+def test_embedded_json_accepts_literal_line_breaks_in_description() -> None:
+    html = """
+    <div class="product-grid-item"><div class="quick_shop"><div class="json hide">
+    {"@type":"Product","title":"1984","id":"123","handle":"1984","description":"První
+    věta."}
+    </div></div></div>
+    """
+    assert build_scraper().parse_search_results(html)[0].description == "První věta."
+
+
 def test_parse_detail_page_fixture_extracts_enriched_metadata() -> None:
     search_html = (FIXTURES_DIR / "onehotbook_search_1984.html").read_text(encoding="utf-8")
     detail_html = (FIXTURES_DIR / "onehotbook_detail_1984.html").read_text(encoding="utf-8")
