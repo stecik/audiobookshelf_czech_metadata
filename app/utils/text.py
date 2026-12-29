@@ -3,7 +3,9 @@ from __future__ import annotations
 import re
 import unicodedata
 from collections.abc import Iterable, Sequence
-from urllib.parse import urljoin
+from urllib.parse import urljoin, urlsplit
+
+from pydantic import HttpUrl
 
 
 WHITESPACE_RE = re.compile(r"\s+")
@@ -48,6 +50,29 @@ def to_absolute_url(base_url: str, href: str | None) -> str | None:
     if normalized is None:
         return None
     return urljoin(base_url, normalized)
+
+
+def first_cover_url(base_url: str, candidates: Iterable[object]) -> str | None:
+    """Pick a web image, skipping broken links and non-string JSON-LD entries."""
+    for candidate in candidates:
+        if not isinstance(candidate, str):
+            continue
+        href = candidate.strip()
+        if not href or "\\" in href or any(char.isspace() for char in href):
+            continue
+        try:
+            parts = urlsplit(href)
+            if (parts.scheme or href.startswith("//")) and not parts.hostname:
+                continue
+            url = HttpUrl(urljoin(base_url, href))
+            if not url.host or not url.host.strip(".") or url.path in {None, "/"}:
+                continue
+            if url.username is not None or url.password is not None or url.port == 0:
+                continue
+            return str(url)
+        except ValueError:
+            continue
+    return None
 
 
 def unique_preserving_order(values: Iterable[str | None]) -> list[str]:
