@@ -46,6 +46,16 @@ def test_parse_search_results_fixture_filters_to_audiobook_matches() -> None:
     assert results[1].language == "sk"
 
 
+def test_embedded_json_accepts_literal_line_breaks_in_description() -> None:
+    html = """
+    <script type="application/ld+json">
+    {"@type":"Product","title":"1984","id":"123","handle":"1984","description":"První
+    věta."}
+    </script>
+    """
+    assert build_scraper().parse_detail_page(html).description == "První věta."
+
+
 def test_parse_detail_page_fixture_extracts_enriched_metadata() -> None:
     search_html = (FIXTURES_DIR / "knihydobrovsky_search_1984.html").read_text(encoding="utf-8")
     detail_html = (FIXTURES_DIR / "knihydobrovsky_detail_1984.html").read_text(encoding="utf-8")

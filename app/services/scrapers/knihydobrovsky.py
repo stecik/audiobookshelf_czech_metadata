@@ -1,11 +1,12 @@
 from __future__ import annotations
 
+import asyncio
 import json
 import re
 from dataclasses import dataclass
 from typing import Any
 
-from selectolax.parser import HTMLParser, Node
+from selectolax.lexbor import LexborHTMLParser as HTMLParser, LexborNode as Node
 
 from app.clients.http import HttpClient
 from app.models import SourceBook
@@ -56,11 +57,11 @@ class KnihyDobrovskyScraper(BaseMetadataScraper):
             self.SEARCH_URL,
             params={"search": normalize_whitespace(query) or ""},
         )
-        return self.parse_search_results(html)
+        return await asyncio.to_thread(self.parse_search_results, html)
 
     async def enrich(self, item: SourceBook) -> SourceBook:
         html = await self._http_client.get_text(item.detail_url)
-        return self.parse_detail_page(html, partial=item)
+        return await asyncio.to_thread(self.parse_detail_page, html, partial=item)
 
     def parse_search_results(self, html: str) -> list[SourceBook]:
         tree = HTMLParser(html)
@@ -194,11 +195,8 @@ class KnihyDobrovskyScraper(BaseMetadataScraper):
 
     def _extract_product_ld_json(self, tree: HTMLParser) -> dict[str, Any] | None:
         for script in tree.css(self._selectors.detail_ld_json):
-            raw_value = self._text(script)
-            if raw_value is None:
-                continue
             try:
-                payload = json.loads(raw_value)
+                payload = json.loads(script.text(), strict=False)
             except json.JSONDecodeError:
                 continue
 
