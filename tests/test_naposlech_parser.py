@@ -5,6 +5,8 @@ import json
 from pathlib import Path
 from typing import Any
 
+import pytest
+
 from app.clients.http import UpstreamFetchError
 from app.models import SourceBook
 from app.services.scrapers.naposlech import NaposlechScraper
@@ -21,25 +23,11 @@ class DummyHttpClient:
         raise AssertionError("Network access is not expected in parser tests")
 
 
-class RecordingHttpClient:
-    def __init__(self) -> None:
-        self.last_url: str | None = None
-        self.last_params: dict[str, Any] | None = None
-
-    async def get_json(self, url: str, *args, **kwargs) -> object:
-        self.last_url = url
-        self.last_params = kwargs.get("params")
-        return []
-
-
-class RestRestrictedHttpClient:
+class SearchPageClient(DummyHttpClient):
     def __init__(self, html: str) -> None:
         self.html = html
         self.text_url: str | None = None
         self.text_params: dict[str, Any] | None = None
-
-    async def get_json(self, url: str, *args, **kwargs) -> object:
-        raise UpstreamFetchError(url=url, reason="upstream returned HTTP 401", timeout_seconds=8.0)
 
     async def get_text(self, url: str, *args, **kwargs) -> str:
         self.text_url = url
@@ -99,14 +87,14 @@ def test_parse_search_page_extracts_audiobook_cards_only() -> None:
     assert results[0].detail_loaded is False
 
 
-def test_search_falls_back_to_server_rendered_page_when_rest_is_restricted() -> None:
+def test_search_uses_server_rendered_page_without_probing_rest() -> None:
     html = """
     <div class="uael-post-wrapper">
       <h3 class="uael-post__title"><a href="/audiokniha/1984-tymp/">1984</a></h3>
       <a class="uael-post__read-more" aria-labelledby="uael-post-107223"></a>
     </div>
     """
-    http_client = RestRestrictedHttpClient(html)
+    http_client = SearchPageClient(html)
     scraper = NaposlechScraper(http_client=http_client)  # type: ignore[arg-type]
 
     results = asyncio.run(scraper.search(query=" 1984 ", author="George Orwell"))
@@ -143,12 +131,40 @@ def test_parse_detail_page_fixture_extracts_enriched_metadata() -> None:
     assert enriched.detail_loaded is True
 
 
-def test_search_uses_title_only_for_upstream_query_when_author_is_provided() -> None:
-    http_client = RecordingHttpClient()
+def test_empty_search_does_not_probe_rest() -> None:
+    http_client = SearchPageClient("<html></html>")
     scraper = NaposlechScraper(http_client=http_client)  # type: ignore[arg-type]
 
     results = asyncio.run(scraper.search(query=" 1984 ", author="George Orwell"))
 
     assert results == []
-    assert http_client.last_url == scraper.SEARCH_URL
-    assert http_client.last_params == {"search": "1984", "per_page": scraper.SEARCH_PAGE_SIZE}
+
+
+@pytest.mark.parametrize("status", [429, 503])
+def test_search_preserves_page_failure_and_respects_rate_limit(status: int) -> None:
+    class FailedClient:
+        async def get_text(self, url, **kwargs):
+            raise UpstreamFetchError(url=url, reason="unavailable", timeout_seconds=8.0, status_code=status)
+
+        async def get_json(self, url, **kwargs):
+            assert status != 429
+            raise UpstreamFetchError(url=url, reason="restricted", timeout_seconds=8.0, status_code=401)
+
+    scraper = NaposlechScraper(http_client=FailedClient())  # type: ignore[arg-type]
+    with pytest.raises(UpstreamFetchError) as error:
+        asyncio.run(scraper.search(query="1984"))
+    assert error.value.status_code == status
+
+
+def test_search_can_use_rest_when_page_is_unavailable() -> None:
+    class RestClient:
+        async def get_text(self, url, **kwargs):
+            raise UpstreamFetchError(url=url, reason="unavailable", timeout_seconds=8.0, status_code=503)
+
+        async def get_json(self, url, **kwargs):
+            assert url == NaposlechScraper.SEARCH_URL
+            assert kwargs["params"] == {"search": "1984", "per_page": NaposlechScraper.SEARCH_PAGE_SIZE}
+            return json.loads((FIXTURES_DIR / "naposlech_search_1984.json").read_text(encoding="utf-8"))
+
+    scraper = NaposlechScraper(http_client=RestClient())  # type: ignore[arg-type]
+    assert len(asyncio.run(scraper.search(query=" 1984 ", author="George Orwell"))) == 3

@@ -1,11 +1,12 @@
 from __future__ import annotations
 
+import asyncio
 import json
 import re
 from dataclasses import dataclass
 from typing import Any
 
-from selectolax.parser import HTMLParser, Node
+from selectolax.lexbor import LexborHTMLParser as HTMLParser, LexborNode as Node
 
 from app.clients.http import HttpClient, UpstreamFetchError
 from app.models import SourceBook
@@ -55,24 +56,27 @@ class NaposlechScraper(BaseMetadataScraper):
         del author
         cleaned_query = normalize_whitespace(query) or ""
         try:
-            payload = await self._http_client.get_json(
-                self.SEARCH_URL,
-                params={
-                    "search": cleaned_query,
-                    "per_page": self.SEARCH_PAGE_SIZE,
-                },
-            )
-            return self.parse_search_results(payload)
-        except UpstreamFetchError:
             html = await self._http_client.get_text(
                 self.SEARCH_PAGE_URL,
                 params={"s": cleaned_query},
             )
-            return self.parse_search_page(html)
+        except UpstreamFetchError as page_error:
+            if page_error.status_code in {None, 429}:
+                raise
+            # The REST endpoint often returns 401 even when public search works.
+            try:
+                payload = await self._http_client.get_json(
+                    self.SEARCH_URL,
+                    params={"search": cleaned_query, "per_page": self.SEARCH_PAGE_SIZE},
+                )
+            except UpstreamFetchError:
+                raise page_error
+            return await asyncio.to_thread(self.parse_search_results, payload)
+        return await asyncio.to_thread(self.parse_search_page, html)
 
     async def enrich(self, item: SourceBook) -> SourceBook:
         html = await self._http_client.get_text(item.detail_url)
-        return self.parse_detail_page(html, partial=item)
+        return await asyncio.to_thread(self.parse_detail_page, html, partial=item)
 
     def parse_search_results(self, payload: object) -> list[SourceBook]:
         items = self._coerce_search_items(payload)
