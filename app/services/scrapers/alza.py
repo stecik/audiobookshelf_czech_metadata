@@ -1,10 +1,12 @@
 from __future__ import annotations
 
+import asyncio
 import re
+from collections.abc import Callable
 from dataclasses import dataclass
 from html import unescape
 
-from selectolax.parser import HTMLParser, Node
+from selectolax.lexbor import LexborHTMLParser as HTMLParser, LexborNode as Node
 
 from app.clients.http import HttpClient, UpstreamFetchError
 from app.models import SourceBook
@@ -24,11 +26,7 @@ from app.utils.text import (
 @dataclass(frozen=True)
 class AlzaPatterns:
     product_href: re.Pattern[str] = re.compile(
-        r"(?P<href>/media/[^\"'#?\s>]+-d(?P<product_id>\d+)\.htm(?:\?[^\"'#\s<]*)?)",
-        re.IGNORECASE,
-    )
-    order_code: re.Pattern[str] = re.compile(
-        r"Objedn[aá]vac[ií]\s+k[oó]d:\s*(?P<code>[A-Z0-9]+)",
+        r"(?P<href>/media/[^\"'#?\s>]+-d(?P<product_id>\d+)\.htm)(?=[?#]|$)",
         re.IGNORECASE,
     )
     author_segment: re.Pattern[str] = re.compile(
@@ -84,69 +82,93 @@ class AlzaScraper(BaseMetadataScraper):
 
     async def search(self, query: str, author: str | None = None) -> list[SourceBook]:
         search_query = self._compose_search_query(query=query, author=author)
-
-        for search_url in [self.SEARCH_URL, self.MOBILE_SEARCH_URL]:
-            html = await self._http_client.get_text(
-                search_url,
-                params={"exps": search_query},
-                extra_headers=self.REQUEST_HEADERS,
-            )
-            if self._looks_like_challenge_page(html):
-                continue
-
-            results = self.parse_search_results(html)
-            if results:
-                return results
-
-        raise UpstreamFetchError(
-            url=self.SEARCH_URL,
-            reason="alza returned an anti-bot challenge page",
-            timeout_seconds=self._http_client.timeout_seconds,
+        return await self._fetch(
+            self.SEARCH_URL, self._parse_search_page, params={"exps": search_query}
         )
 
     async def enrich(self, item: SourceBook) -> SourceBook:
-        attempted_urls = [item.detail_url, self._to_mobile_detail_url(item.detail_url)]
-
-        for detail_url in unique_preserving_order(attempted_urls):
-            html = await self._http_client.get_text(detail_url, extra_headers=self.REQUEST_HEADERS)
-            if self._looks_like_challenge_page(html):
-                continue
-
+        def parse(html: str, _mobile: bool) -> SourceBook | None:
             enriched = self.parse_detail_page(html, partial=item)
-            if self._detail_has_signal(enriched):
-                return enriched
-            item = enriched
+            return enriched if enriched.detail_loaded else None
 
+        return await self._fetch(item.detail_url, parse)
+
+    async def _fetch[T](
+        self,
+        url: str,
+        parse: Callable[[str, bool], T | None],
+        *,
+        params: dict[str, str] | None = None,
+    ) -> T:
+        # A mobile search already selected the mobile host for its details.
+        blocked: UpstreamFetchError | None = None
+        for target in unique_preserving_order([url, self._mobile_url(url)]):
+            try:
+                html = await self._http_client.get_text(
+                    target, params=params, extra_headers=self.REQUEST_HEADERS
+                )
+            except UpstreamFetchError as exc:
+                if exc.status_code != 403:
+                    raise
+                blocked = exc
+                continue
+            if self._looks_like_challenge_page(html):
+                if blocked is None:
+                    blocked = UpstreamFetchError(
+                        url=target,
+                        reason="alza returned an anti-bot challenge page",
+                        timeout_seconds=self._http_client.timeout_seconds,
+                    )
+                continue
+            result = await asyncio.to_thread(parse, html, target.startswith(self.MOBILE_BASE_URL))
+            if result is not None:
+                return result
+
+        if blocked:
+            raise blocked
         raise UpstreamFetchError(
-            url=item.detail_url,
-            reason="alza returned an anti-bot challenge page",
+            url=url,
+            reason="unrecognized Alza response",
             timeout_seconds=self._http_client.timeout_seconds,
         )
 
     def parse_search_results(self, html: str) -> list[SourceBook]:
+        return self._parse_search_page(html, mobile=False) or []
+
+    def _parse_search_page(self, html: str, mobile: bool) -> list[SourceBook] | None:
         tree = HTMLParser(html)
+        if tree.css_first(".phase-not-found-info") is not None:
+            return []
         books: list[SourceBook] = []
-        seen_urls: set[str] = set()
+        seen_ids: set[str] = set()
+        recognized = False
 
-        for anchor in tree.css("a"):
+        # Scan each card once. Walking up from every non-audio product link
+        # repeatedly scanned the complete result list on mixed search pages.
+        for card in tree.css(".fb, .js-box.item, article.product"):
+            anchor = card.css_first("a.name, a.item__link-top, article.product > a")
+            if anchor is None:
+                continue
+            summary = card.css_first(".Description, .item__nameext")
+            metadata = self._text(summary)
+            if summary is None and card.tag == "article":
+                metadata = self._text(card.css_first("div"))
+            if not metadata:
+                continue
+            if not metadata.lower().startswith("audiokniha"):
+                recognized = True
+                continue
             detail_url = self._normalize_detail_url(self._attr(anchor, "href"))
-            title = self._clean_title(self._text(anchor))
-            if detail_url is None or title is None or detail_url in seen_urls:
+            is_mobile_card = "item__link-top" in (self._attr(anchor, "class") or "").split()
+            name = anchor.css_first(".item__name") if is_mobile_card else anchor
+            title = self._clean_title(self._text(name))
+            source_id = self._extract_product_id(detail_url)
+            if not detail_url or not source_id or not title or source_id in seen_ids:
                 continue
 
-            container = self._find_product_container(anchor)
-            if container is None:
-                continue
-
-            block_lines = self._lines(container)
-            metadata_line = self._search_metadata_line(block_lines)
-            if metadata_line is None:
-                continue
-
-            authors, narrators, description, duration_minutes = self._parse_card_metadata(metadata_line)
-            source_id = self._extract_product_id(detail_url) or self._extract_order_code(" ".join(block_lines))
-            if source_id is None:
-                continue
+            authors, narrators, description, duration_minutes = self._parse_card_metadata(metadata)
+            if mobile:
+                detail_url = self._mobile_url(detail_url)
 
             books.append(
                 SourceBook(
@@ -161,27 +183,42 @@ class AlzaScraper(BaseMetadataScraper):
                     detail_loaded=False,
                 )
             )
-            seen_urls.add(detail_url)
+            seen_ids.add(source_id)
 
-        return books
+        return books if books or recognized else None
 
     def parse_detail_page(self, html: str, *, partial: SourceBook | None = None) -> SourceBook:
         tree = HTMLParser(html)
+        tree.strip_tags(["script", "style", "svg", "noscript"])
         lines = self._lines(tree.body or tree.html)
+        # Both layouts repeat some fields, with the exact duration before
+        # the rounded one. Prefer the first explicit value over navigation.
+        parameters: dict[str, str] = {}
+        for node in tree.css("[data-parameter-name][data-parameter-value]"):
+            label = self._attr(node, "data-parameter-name")
+            value = self._attr(node, "data-parameter-value")
+            if label and value:
+                parameters.setdefault(label, value)
+
+        def field(label: str) -> str | None:
+            return parameters.get(label) or self._value_for_label(lines, label)
 
         title = self._clean_title(self._text(tree.css_first("h1"))) or self._title_from_meta(tree)
-        authors = self._extract_people(lines, labels=["Autor"])
-        narrators = self._extract_people(lines, labels=["Interpret", "Čte"])
+        authors = self._split_people(field("Autor"))
+        narrators = unique_preserving_order(
+            name for label in ("Interpret", "Čte") for name in self._split_people(field(label))
+        )
         publisher = self._extract_publisher(lines)
         language = (
-            map_language_to_code(self._value_for_label(lines, "Jazyk"))
+            map_language_to_code(field("Jazyk"))
             or map_language_to_code(self._first_matching_line(lines, "česky"))
         )
-        published_year = extract_year(self._value_for_label(lines, "Rok vydání"))
+        published_year = extract_year(field("Rok vydání"))
         duration_minutes = parse_duration_to_minutes(
-            self._value_for_label(lines, "Délka") or self._first_matching_line(lines, "hod")
+            field("Délka") or self._first_matching_line(lines, "hod")
         )
-        genres = self._extract_genres(lines)
+        categories = parameters.get("Kategorie") if "Všechny kategorie" in lines else field("Kategorie")
+        genres = self._extract_genres(categories)
         description = self._meta_description(tree) or self._extract_description(
             tree,
             lines,
@@ -207,6 +244,11 @@ class AlzaScraper(BaseMetadataScraper):
         }
 
         if partial is not None:
+            if not any((
+                authors, narrators, publisher, description, cover_url, genres,
+                language, duration_minutes, published_year,
+            )):
+                return partial
             return partial.model_copy(update=update)
 
         return SourceBook(
@@ -235,32 +277,6 @@ class AlzaScraper(BaseMetadataScraper):
             return cleaned_query
         return f"{cleaned_query} {cleaned_author}"
 
-    def _find_product_container(self, node: Node) -> Node | None:
-        current: Node | None = node
-
-        while current is not None:
-            product_urls = {
-                detail_url
-                for anchor in current.css("a")
-                for detail_url in [self._normalize_detail_url(self._attr(anchor, "href"))]
-                if detail_url is not None
-            }
-            block_lines = self._lines(current)
-            if len(product_urls) == 1 and self._search_metadata_line(block_lines) is not None:
-                return current
-            current = current.parent
-
-        return None
-
-    def _search_metadata_line(self, lines: list[str]) -> str | None:
-        for line in lines:
-            normalized = normalize_whitespace(line)
-            if normalized is None:
-                continue
-            if normalized.lower().startswith("audiokniha"):
-                return normalized
-        return None
-
     def _parse_card_metadata(self, line: str) -> tuple[list[str], list[str], str | None, int | None]:
         normalized = normalize_whitespace(line) or ""
         details = self._patterns.leading_medium.sub("", normalized).lstrip("- ").strip()
@@ -270,27 +286,23 @@ class AlzaScraper(BaseMetadataScraper):
             marker_index = details.lower().index(" - autor ")
             description = normalize_whitespace(details[:marker_index])
             details = normalize_whitespace(details[marker_index + 3 :]) or details
+        elif ", čte" in details.lower() and " - " in details and not details.lower().startswith("autor "):
+            description, details = details.rsplit(" - ", 1)
 
-        authors_value = self._matched_value(self._patterns.author_segment, details)
-        narrators_value = self._matched_value(self._patterns.narrator_segment, details)
+        credits = re.split(
+            r",\s*režie\b|\s+a mnozí další\b",
+            details, maxsplit=1, flags=re.I,
+        )[0]
+        authors_value = self._matched_value(self._patterns.author_segment, credits)
+        narrators_value = self._matched_value(self._patterns.narrator_segment, credits)
 
         if authors_value is None and narrators_value is not None and ", čte" in details.lower():
-            authors_value = normalize_whitespace(details.split(", čte", 1)[0])
+            authors_value = normalize_whitespace(re.split(r", čte", credits, maxsplit=1, flags=re.I)[0])
 
         authors = self._split_people(authors_value)
         narrators = self._split_people(narrators_value)
         duration_minutes = parse_duration_to_minutes(details)
         return authors, narrators, description, duration_minutes
-
-    def _extract_people(self, lines: list[str], *, labels: list[str]) -> list[str]:
-        values = unique_preserving_order(self._value_for_label(lines, label) for label in labels)
-        if not values:
-            return []
-        return unique_preserving_order(
-            part
-            for value in values
-            for part in self._split_people(value)
-        )
 
     def _extract_publisher(self, lines: list[str]) -> str | None:
         for line in lines:
@@ -309,8 +321,7 @@ class AlzaScraper(BaseMetadataScraper):
             return None
         return normalize_whitespace(manufacturer_line.split(",", 1)[0])
 
-    def _extract_genres(self, lines: list[str]) -> list[str]:
-        raw_categories = self._value_for_label(lines, "Kategorie")
+    def _extract_genres(self, raw_categories: str | None) -> list[str]:
         if raw_categories is None:
             return []
 
@@ -460,12 +471,6 @@ class AlzaScraper(BaseMetadataScraper):
             return None
         return match.group("product_id")
 
-    def _extract_order_code(self, text: str) -> str | None:
-        match = self._patterns.order_code.search(text)
-        if match is None:
-            return None
-        return normalize_whitespace(match.group("code"))
-
     def _clean_title(self, value: str | None) -> str | None:
         normalized = normalize_title(value)
         if normalized is None:
@@ -474,30 +479,16 @@ class AlzaScraper(BaseMetadataScraper):
         cleaned = self._patterns.title_author_suffix.sub("", cleaned)
         return normalize_title(cleaned)
 
-    def _to_mobile_detail_url(self, detail_url: str) -> str | None:
-        normalized_url = normalize_whitespace(detail_url)
-        if normalized_url is None:
-            return None
-        return normalized_url.replace(self.BASE_URL, self.MOBILE_BASE_URL, 1)
+    def _mobile_url(self, url: str) -> str:
+        return url.replace(self.BASE_URL, self.MOBILE_BASE_URL, 1)
 
     def _looks_like_challenge_page(self, html: str) -> bool:
         normalized = html.lower()
         return (
             "just a moment..." in normalized
+            or "please confirm you are human" in normalized
             or "enable javascript and cookies to continue" in normalized
             or "_cf_chl_opt" in normalized
-        )
-
-    def _detail_has_signal(self, item: SourceBook) -> bool:
-        return any(
-            [
-                bool(item.description),
-                bool(item.publishers),
-                bool(item.genres),
-                bool(item.cover_url),
-                bool(item.language),
-                item.duration_minutes is not None,
-            ]
         )
 
     def _split_people(self, value: str | None) -> list[str]:
@@ -508,6 +499,8 @@ class AlzaScraper(BaseMetadataScraper):
         return unique_preserving_order(
             part.strip()
             for part in re.split(r"\s*,\s*|\s+a\s+", normalized)
+            if not part.strip().endswith(("...", "…"))
+            and normalize_match_text(part) not in {"cesky", "slovensky", "anglicky", "nemecky"}
         )
 
     def _matched_value(self, pattern: re.Pattern[str], text: str) -> str | None:

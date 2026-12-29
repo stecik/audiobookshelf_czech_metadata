@@ -118,11 +118,9 @@ Audiobookshelf sends a search request to the provider with a required `query` an
 
 ## Source Strategy
 
-As of March 16, 2026:
-
-- Alza uses the storefront search route `https://www.alza.cz/search.htm?exps=...` with a mobile fallback at `https://m.alza.cz/search.htm?exps=...`.
-- Alza result pages are parsed conservatively via product-detail URLs plus nearby audiobook summary text, because the storefront can return generic product-search markup rather than a clean audiobook-only listing API.
-- Alza detail enrichment reads generic `<h1>` / Open Graph metadata plus visible labeled fields such as `Autor`, `Čte`, `Jazyk`, `Rok vydání`, `Délka`, and `Kategorie`.
+- Alza uses `https://www.alza.cz/search.htm?exps=...`. For HTTP 403, challenge pages or unrecognized HTML, try the mobile storefront once. Do not retry HTTP 429 or an explicit no-results page. A mobile search leads directly to mobile details.
+- Alza cards mix books, e-books and audiobooks. Read the title and audio summary within each card, deduplicate by product ID and discard position tracking parameters.
+- Alza details expose `data-parameter-name` and `data-parameter-value`, headings and Open Graph metadata. Keep the first duration for precise timing and use visible labels on older pages.
 - Albatros Media uses `https://www.albatrosmedia.cz/hledani/?Text=...` and returns server-rendered result cards with embedded per-product metadata in `data-component-args`.
 - Albatros Media detail pages expose narrator, duration, language, genre, and publish date in the static `Detailní informace` section.
 - Audiolibrix uses `https://www.audiolibrix.com/cs/Search/Results?query=...` and returns server-rendered result cards.
