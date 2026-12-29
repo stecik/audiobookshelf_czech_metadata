@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [v1.1.2] - 2026-12-29
+
+### Fixed
+
+- Restored Kanopa search and detail metadata after the store migration.
+- Fixed Alza audiobook cards and credits, with a mobile storefront fallback when desktop requests are blocked.
+- Restored full Audioteka descriptions, Megaknihy covers and Audiolibrix English language hints.
+- Isolated malformed JSON responses so a single source cannot discard results from other providers.
+- Corrected the published OpenAPI schema to show the existing `series` field for series names.
+
+### Changed
+
+- Moved parsing off the event loop across all 17 connectors and reduced duplicate detail requests.
+- Reduced redundant searches on Luxor, Naposlech and ProgresGuru.
+
 ## [v1.1.1] - 2026-12-14
 
 ### Fixed
