@@ -20,6 +20,13 @@ def test_openapi_includes_auth_security_and_source_routes() -> None:
     assert "AuthorizationHeader" in schema["components"]["securitySchemes"]
 
 
+def test_published_series_schema_matches_the_api() -> None:
+    path = Path(__file__).resolve().parents[1] / "docs" / "openapi.json"
+    published = json.loads(path.read_text(encoding="utf-8"))
+    expected = create_app().openapi()["components"]["schemas"]["AudiobookshelfSeries"]
+    assert published["components"]["schemas"]["AudiobookshelfSeries"] == expected
+
+
 def test_write_static_openapi_site_creates_github_pages_artifacts() -> None:
     app = create_app()
     output_dir = Path("memory/.tmp_openapi_docs_test")

@@ -1845,9 +1845,9 @@
       },
       "AudiobookshelfSeries": {
         "properties": {
-          "name": {
+          "series": {
             "type": "string",
-            "title": "Name",
+            "title": "Series",
             "description": "Series name."
           },
           "sequence": {
@@ -1866,7 +1866,7 @@
         "additionalProperties": false,
         "type": "object",
         "required": [
-          "name"
+          "series"
         ],
         "title": "AudiobookshelfSeries"
       },
