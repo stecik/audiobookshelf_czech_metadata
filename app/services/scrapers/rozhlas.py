@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import json
 import re
 from dataclasses import dataclass
@@ -89,7 +90,7 @@ class RozhlasScraper(BaseMetadataScraper):
 
     async def enrich(self, item: SourceBook) -> SourceBook:
         html = await self._http_client.get_text(item.detail_url)
-        return self.parse_detail_page(html, partial=item)
+        return await asyncio.to_thread(self.parse_detail_page, html, partial=item)
 
     def parse_search_results(self, html: str) -> list[SourceBook]:
         tree = HTMLParser(html)
@@ -153,7 +154,7 @@ class RozhlasScraper(BaseMetadataScraper):
         html = await self._http_client.get_text(
             self.SEARCH_URL, params={"combine": search_term}
         )
-        return self.parse_search_results(html)
+        return await asyncio.to_thread(self.parse_search_results, html)
 
     async def _search_api(self, search_term: str) -> list[SourceBook]:
         payload = await self._http_client.get_json(
@@ -163,7 +164,7 @@ class RozhlasScraper(BaseMetadataScraper):
                 "page[limit]": self.API_PAGE_SIZE,
             },
         )
-        return self.parse_api_search_results(payload)
+        return await asyncio.to_thread(self.parse_api_search_results, payload)
 
     def parse_api_search_results(self, payload: object) -> list[SourceBook]:
         if not isinstance(payload, dict):

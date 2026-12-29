@@ -142,14 +142,17 @@ def test_search_falls_back_to_query_only_when_combined_query_has_no_results() ->
 
     results = asyncio.run(scraper.search(query="Skořápka", author="Ian McEwan"))
 
-    assert [call[2] for call in http_client.calls] == [
-        {"combine": "Skořápka Ian McEwan"},
-        {
-            "filter[fulltext][eq]": "Skořápka Ian McEwan",
-            "page[limit]": scraper.API_PAGE_SIZE,
-        },
-        {"combine": "Skořápka"},
-    ]
+    # The independent title search can run while the combined HTML is parsed.
+    combined = ("text", scraper.SEARCH_URL, {"combine": "Skořápka Ian McEwan"})
+    title = ("text", scraper.SEARCH_URL, {"combine": "Skořápka"})
+    api = (
+        "json",
+        scraper.API_SEARCH_URL,
+        {"filter[fulltext][eq]": "Skořápka Ian McEwan", "page[limit]": scraper.API_PAGE_SIZE},
+    )
+    assert len(http_client.calls) == 3
+    assert title in http_client.calls
+    assert http_client.calls.index(combined) < http_client.calls.index(api)
     assert any(book.source_id == "9602125" for book in results)
 
 
