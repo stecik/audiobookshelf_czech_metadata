@@ -111,6 +111,16 @@ def test_parse_search_results_falls_back_to_gtm_audiobook_payload() -> None:
     assert results[0].detail_url == "https://www.megaknihy.cz/audioknihy/513791-sikmy-kostel.html"
 
 
+def test_embedded_json_accepts_literal_line_breaks_in_description() -> None:
+    html = """
+    <script type="application/ld+json">
+    {"@type":"Product","title":"1984","id":"123","handle":"1984","description":"První
+    věta."}
+    </script>
+    """
+    assert build_scraper().parse_detail_page(html).description == "První věta."
+
+
 def test_parse_detail_page_fixture_extracts_enriched_metadata() -> None:
     search_html = (FIXTURES_DIR / "megaknihy_search_sikmy_kostel.html").read_text(encoding="utf-8")
     detail_html = (FIXTURES_DIR / "megaknihy_detail_sikmy_kostel.html").read_text(encoding="utf-8")
@@ -136,6 +146,62 @@ def test_parse_detail_page_fixture_extracts_enriched_metadata() -> None:
     assert enriched.description is not None
     assert "ztraceného města" in enriched.description
     assert enriched.detail_loaded is True
+
+
+def test_detail_accepts_json_ld_image_list_and_falls_back_to_html() -> None:
+    scraper = build_scraper()
+    html = """
+    <script type="application/ld+json">
+      {"@type":"Product","name":"Šikmý kostel","image":["https://img-cloud.megaknihy.cz/513791-large/sikmy-kostel.jpg"]}
+    </script>
+    <img itemprop="image" src="/fallback.jpg">
+    """
+    assert scraper.parse_detail_page(html).cover_url == (
+        "https://img-cloud.megaknihy.cz/513791-large/sikmy-kostel.jpg"
+    )
+    empty = html.replace('["https://img-cloud.megaknihy.cz/513791-large/sikmy-kostel.jpg"]', '[]')
+    assert scraper.parse_detail_page(empty).cover_url == "https://www.megaknihy.cz/fallback.jpg"
+
+
+def test_detail_without_json_ld_keeps_card_and_uses_html_metadata() -> None:
+    scraper = build_scraper()
+    search_html = (FIXTURES_DIR / "megaknihy_search_sikmy_kostel.html").read_text(encoding="utf-8")
+    card = scraper.parse_search_results(search_html)[0]
+    html = """
+    <img itemprop="image" src="/fallback.jpg">
+    <div id="rich-description"><div class="rich-product-description">Anotace.</div></div>
+    """
+    book = scraper.parse_detail_page(html, partial=card)
+    assert book.title == card.title
+    assert book.authors == card.authors
+    assert book.cover_url == "https://www.megaknihy.cz/fallback.jpg"
+    assert book.description == "Anotace."
+
+
+def test_detail_skips_malformed_images_before_a_valid_url() -> None:
+    html = """
+    <script type="application/ld+json">
+      {"@type":"Product","image":[
+        "https://[", "data:image/gif;base64,xxx", "https://",
+        "https://img.example:bad/bad.jpg", "https://img.example:65536/bad.jpg",
+        "//:443/bad.jpg", ".", "https://img|example/bad.jpg",
+        "https://./bad.jpg", "https://:pass@bad.example/img.jpg", "https:///bad.jpg",
+        "/cover.jpg"
+      ]}
+    </script>
+    """
+    assert build_scraper().parse_detail_page(html).cover_url == "https://www.megaknihy.cz/cover.jpg"
+
+
+def test_detail_accepts_cdn_url_without_scheme() -> None:
+    html = """
+    <script type="application/ld+json">
+      {"@type":"Product","image":[
+        "//img-cloud.megaknihy.cz/cover.jpg"
+      ]}
+    </script>
+    """
+    assert build_scraper().parse_detail_page(html).cover_url == "https://img-cloud.megaknihy.cz/cover.jpg"
 
 
 def test_search_uses_title_only_for_upstream_query_when_author_is_provided() -> None:

@@ -138,6 +138,7 @@ Audiobookshelf sends a search request to the provider with a required `query` an
 - Luxor detail pages currently render as an Angular shell without stable server-rendered metadata, so the Luxor scraper intentionally remains search-payload-only for now.
 - Megaknihy uses `https://www.megaknihy.cz/vyhledavani?orderby=position&orderway=desc&search_query=...` and returns server-rendered catalog cards.
 - Megaknihy search is global storefront search, so the scraper keeps only audiobook-like results using URL, ribbon, title, and embedded analytics-category signals before detail enrichment.
+- Megaknihy detail covers can be a string or a list of URLs in JSON-LD. Use the HTML image when the list is empty.
 - Naposlech uses the WordPress REST endpoint `https://naposlech.cz/wp-json/wp/v2/audiokniha?search=...&per_page=10`, which returns audiobook-profile results without mixing in articles or topic pages.
 - Naposlech detail enrichment uses server-rendered metadata columns on `/audiokniha/...` pages for author, narrator, publisher, genres, duration, cover, and audiobook release year.
 - OneHotBook uses `https://onehotbook.cz/search?q=...&type=product` and returns server-rendered result cards with embedded Shopify product JSON.

@@ -1,17 +1,19 @@
 from __future__ import annotations
 
+import asyncio
 import json
 import re
 from dataclasses import dataclass
 from urllib.parse import urlsplit, urlunsplit
 
-from selectolax.parser import HTMLParser, Node
+from selectolax.lexbor import LexborHTMLParser as HTMLParser, LexborNode as Node
 
 from app.clients.http import HttpClient
 from app.models import SourceBook
 from app.services.scrapers.base import BaseMetadataScraper
 from app.utils.text import (
     extract_year,
+    first_cover_url,
     map_language_to_code,
     normalize_match_text,
     normalize_title,
@@ -129,11 +131,11 @@ class MegaknihyScraper(BaseMetadataScraper):
             },
             extra_headers=self.REQUEST_HEADERS,
         )
-        return self.parse_search_results(html)
+        return await asyncio.to_thread(self.parse_search_results, html)
 
     async def enrich(self, item: SourceBook) -> SourceBook:
         html = await self._http_client.get_text(item.detail_url, extra_headers=self.REQUEST_HEADERS)
-        return self.parse_detail_page(html, partial=item)
+        return await asyncio.to_thread(self.parse_detail_page, html, partial=item)
 
     def parse_search_results(self, html: str) -> list[SourceBook]:
         tree = HTMLParser(html)
@@ -169,7 +171,9 @@ class MegaknihyScraper(BaseMetadataScraper):
 
             publishers = [metadata.publisher] if metadata and metadata.publisher else []
             genres = self._filter_search_categories(metadata.categories if metadata else [])
-            cover_url = to_absolute_url(self.BASE_URL, self._image_url(item.css_first(self._selectors.search_cover)))
+            cover_url = first_cover_url(
+                self.BASE_URL, [self._image_url(item.css_first(self._selectors.search_cover))]
+            )
 
             books.append(
                 SourceBook(
@@ -197,19 +201,20 @@ class MegaknihyScraper(BaseMetadataScraper):
 
     def parse_detail_page(self, html: str, *, partial: SourceBook | None = None) -> SourceBook:
         tree = HTMLParser(html)
-        product = self._extract_product_payload(tree)
+        product = self._extract_product_payload(tree) or {}
         details = self._parse_detail_items(tree)
 
-        raw_title = self._string(product.get("name")) if product else None
+        raw_title = self._string(product.get("name"))
         title = self._clean_title(raw_title) or (partial.title if partial is not None else "")
         authors = self._people_from_values(self._texts(tree.css(self._selectors.detail_author_links)))
         narrators = self._extract_narrators(raw_title)
         publishers = self._optional_list(details.get("Výrobce"))
         published_year = extract_year(details.get("Rok vydání"))
         language = map_language_to_code(details.get("Jazyk"))
-        cover_url = to_absolute_url(
-            self.BASE_URL,
-            self._string(product.get("image")) if product else self._image_url(tree.css_first(self._selectors.detail_cover)),
+        image = product.get("image")
+        images = image if isinstance(image, list) else [image]
+        cover_url = first_cover_url(
+            self.BASE_URL, [*images, self._image_url(tree.css_first(self._selectors.detail_cover))]
         )
         description = self._html_to_text(self._string(product.get("description"))) or self._text(
             tree.css_first(self._selectors.detail_description)
@@ -239,7 +244,7 @@ class MegaknihyScraper(BaseMetadataScraper):
 
         return SourceBook(
             source=self.source_name,
-            source_id=self._string(product.get("sku")) or "unknown" if product else "unknown",
+            source_id=self._string(product.get("sku")) or "unknown",
             title=title,
             detail_url="",
             authors=authors,
@@ -365,12 +370,8 @@ class MegaknihyScraper(BaseMetadataScraper):
         node = tree.css_first(self._selectors.detail_json_ld)
         if node is None:
             return None
-        raw_payload = self._text(node)
-        if raw_payload is None:
-            return None
-
         try:
-            payload = json.loads(raw_payload)
+            payload = json.loads(node.text(), strict=False)
         except json.JSONDecodeError:
             return None
 
