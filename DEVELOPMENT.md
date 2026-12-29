@@ -36,7 +36,8 @@ DEVELOPMENT.md
 
 - Use small, typed functions and focused classes. Name constants and keep side effects at the boundaries.
 - Keep HTTP validation, authentication and JSON errors in FastAPI routes. When `AUDIOBOOKSHELF_AUTH_TOKEN` is configured, check `AUTHORIZATION` for every search route. Keep health checks public.
-- Run registered scrapers concurrently in `MetadataProviderService`. Limit detail requests to top candidates and preserve results from healthy sources when another fails.
+- Run registered scrapers concurrently in `MetadataProviderService`. Await HTTP calls on the event loop and run synchronous storefront parsers with `asyncio.to_thread`. Keep parser state local to each call. Cancelling a request stops waiting for a worker, though an already running parser can finish.
+- Limit details to the original top-ranked positions. Fetch each `(source, source_id)` at most once and reuse already loaded duplicates. Preserve results from healthy sources when another fails.
 - Keep source URLs and selectors together in each scraper. Inspect actual payloads before changing parsers. Prefer a stable API or server-rendered HTML via the shared httpx client and selectolax. Isolate and document any unavoidable browser fallback.
 - Preserve Czech diacritics and meaningful punctuation while normalizing whitespace and stripping badges. Return only verified metadata in `SourceBook`. Never guess identifiers, series or sequence.
 - Map results to Pydantic response models in `AudiobookshelfNormalizer`. Use absolute cover URLs, comma-separated credits, years as strings and duration in minutes. Omit unknown fields from JSON.

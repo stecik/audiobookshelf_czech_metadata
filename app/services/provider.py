@@ -313,8 +313,7 @@ class MetadataProviderService:
         ranked = sort_book_results(aggregated, query=query, author=author)
         filtered = filter_book_results(ranked, query=query, author=author)
         enriched = await self._enrich_top_results(filtered)
-        deduplicated = self._deduplicate(enriched)
-        sorted_results = sort_book_results(deduplicated, query=query, author=author)
+        sorted_results = sort_book_results(enriched, query=query, author=author)
         filtered_results = filter_book_results(
             sorted_results, query=query, author=author
         )
@@ -364,13 +363,7 @@ class MetadataProviderService:
     async def _enrich_top_results(
         self, books: Sequence[SourceBook]
     ) -> list[SourceBook]:
-        async def enrich_one(index: int, book: SourceBook) -> SourceBook:
-            if (
-                index >= self._detail_enrichment_limit
-                or not self._needs_detail_enrichment(book)
-            ):
-                return book
-
+        async def enrich_one(book: SourceBook) -> SourceBook:
             scraper = self._scrapers_by_name.get(book.source)
             if scraper is None:
                 return book
@@ -408,11 +401,23 @@ class MetadataProviderService:
                 )
                 return book
 
-        return list(
-            await asyncio.gather(
-                *(enrich_one(index, book) for index, book in enumerate(books))
-            )
-        )
+        # Count original ranked positions, even when two cards share an ID.
+        unique: dict[tuple[str, str], SourceBook] = {}
+        candidates: list[tuple[str, str]] = []
+        for index, book in enumerate(books):
+            key = (book.source, book.source_id)
+            if key not in unique:
+                unique[key] = book
+                if index < self._detail_enrichment_limit:
+                    candidates.append(key)
+            elif book.detail_loaded and not unique[key].detail_loaded:
+                unique[key] = book
+
+        pending = [key for key in candidates if self._needs_detail_enrichment(unique[key])]
+        if pending:
+            enriched = await asyncio.gather(*(enrich_one(unique[key]) for key in pending))
+            unique.update(zip(pending, enriched, strict=True))
+        return list(unique.values())
 
     def _needs_detail_enrichment(self, book: SourceBook) -> bool:
         if book.detail_loaded:
@@ -427,12 +432,6 @@ class MetadataProviderService:
                 book.duration_minutes is None,
             ]
         )
-
-    def _deduplicate(self, books: Sequence[SourceBook]) -> list[SourceBook]:
-        deduplicated: dict[tuple[str, str], SourceBook] = {}
-        for book in books:
-            deduplicated[(book.source, book.source_id)] = book
-        return list(deduplicated.values())
 
     def _build_timeout_error(
         self,

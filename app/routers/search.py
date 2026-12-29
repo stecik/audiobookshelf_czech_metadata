@@ -20,12 +20,12 @@ authorization_header_scheme = APIKeyHeader(
 )
 
 
-def get_settings(request: Request) -> Settings:
+async def get_settings(request: Request) -> Settings:
     return request.app.state.settings
 
 
 def make_provider_service_dependency(state_key: str):
-    def get_provider_service(request: Request) -> MetadataProviderService:
+    async def get_provider_service(request: Request) -> MetadataProviderService:
         return getattr(request.app.state, state_key)
 
     return get_provider_service
